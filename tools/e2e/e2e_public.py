@@ -1,0 +1,57 @@
+# Recette navigateur (Playwright Python) contre ng serve (4200) + API simulée (8000).
+# Lancer depuis la racine : python3 tools/e2e/e2e_public.py puis tools/e2e/e2e_admin.py (API simulée fraîchement démarrée).
+import os; os.makedirs("e2e-screenshots", exist_ok=True)
+from playwright.sync_api import sync_playwright
+import json, sys
+errors = []
+with sync_playwright() as p:
+    b = p.chromium.launch(args=['--no-proxy-server'])
+    ctx = b.new_context(viewport={'width': 1280, 'height': 900})
+    pg = ctx.new_page()
+    pg.on('console', lambda m: errors.append(f'{m.type}: {m.text}') if m.type in ('error',) else None)
+    pg.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+    pg.goto('http://localhost:4200/'); pg.wait_for_selector('app-product-card'); pg.wait_for_timeout(500)
+    pg.screenshot(path='e2e-screenshots/01-home.png', full_page=True)
+    pg.goto('http://localhost:4200/boutique?categorie=textile&tri=price'); pg.wait_for_selector('app-product-card'); pg.wait_for_timeout(300)
+    pg.screenshot(path='e2e-screenshots/02-shop.png')
+    print('shop count:', pg.locator('.count').inner_text())
+    # Scan QR de la box Centre
+    pg.goto('http://localhost:4200/q/CENTREPOLO'); pg.wait_for_url('**/produits/polo-inp-hb-vert?src=CENTREPOLO'); pg.wait_for_selector('.provenance')
+    print('provenance:', pg.locator('.provenance').inner_text())
+    pg.get_by_role('button', name='M', exact=True).click()
+    pg.get_by_role('button', name='Augmenter la quantité').click()
+    pg.screenshot(path='e2e-screenshots/03-product.png')
+    pg.get_by_role('button', name='Ajouter au panier').click(); pg.wait_for_selector('.added')
+    print('cart badge:', pg.locator('.cart .count').inner_text())
+    # Produit sans QR
+    pg.goto('http://localhost:4200/produits/carnet-a5'); pg.wait_for_selector('.add')
+    pg.get_by_role('button', name='Ajouter au panier').click(); pg.wait_for_selector('.added')
+    pg.goto('http://localhost:4200/panier'); pg.wait_for_selector('.grand'); pg.wait_for_timeout(300)
+    pg.screenshot(path='e2e-screenshots/04-cart.png')
+    print('cart total:', pg.locator('.grand dd').inner_text())
+    pg.get_by_role('link', name='Valider ma commande').click(); pg.wait_for_url('**/commande')
+    pg.wait_for_selector('.pickup.on')
+    # soumission vide → erreurs
+    pg.get_by_role('button', name='Confirmer la commande').click(); pg.wait_for_timeout(200)
+    print('client errors:', pg.locator('p.error').count())
+    pg.fill('#fn', 'Awa'); pg.fill('#ln', 'Koné'); pg.fill('#ph', '07 00 00 00 00')
+    pg.screenshot(path='e2e-screenshots/05-checkout.png', full_page=True)
+    pg.get_by_role('button', name='Confirmer la commande').click()
+    pg.wait_for_url('**/commande/confirmation/**'); pg.wait_for_selector('.code')
+    pg.screenshot(path='e2e-screenshots/06-confirmation.png', full_page=True)
+    ref = pg.locator('.ref strong').inner_text(); code = pg.locator('.code strong').inner_text()
+    print('ref', ref, 'code', code, 'badges', pg.locator('.kv .badge').all_inner_texts())
+    print('cart badge after:', pg.locator('.cart .count').count())
+    json.dump({'ref': ref, 'code': code}, open('e2e-screenshots/order.json', 'w'))
+    # Mobile
+    m = b.new_context(viewport={'width': 375, 'height': 812}, is_mobile=True, has_touch=True)
+    mp = m.new_page(); mp.on('pageerror', lambda e: errors.append(f'pageerror mobile: {e}'))
+    mp.goto('http://localhost:4200/'); mp.wait_for_selector('app-product-card'); mp.wait_for_timeout(300)
+    mp.screenshot(path='e2e-screenshots/07-home-mobile.png', full_page=True)
+    mp.goto('http://localhost:4200/q/ESAPOLO22'); mp.wait_for_selector('.provenance'); mp.wait_for_timeout(300)
+    mp.screenshot(path='e2e-screenshots/08-product-mobile.png', full_page=True)
+    sw = mp.evaluate('document.documentElement.scrollWidth')
+    print('mobile scrollWidth', sw)
+    mp.goto('http://localhost:4200/q/INCONNU99'); mp.wait_for_selector('h1'); print('unknown qr:', mp.locator('h1').inner_text())
+    b.close()
+print('ERRORS:', errors)
