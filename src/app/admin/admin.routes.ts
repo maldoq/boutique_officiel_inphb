@@ -72,6 +72,24 @@ export const ADMIN_ROUTES: Routes = [
         loadComponent: () => import('./order-detail').then((m) => m.OrderDetailPage),
       },
       {
+        path: 'livraisons',
+        title: 'Livraisons — Administration',
+        data: { capability: 'delivery.view' },
+        loadComponent: () => import('./deliveries').then((m) => m.DeliveriesPage),
+      },
+      {
+        path: 'personnel',
+        title: 'Personnel & rôles — Administration',
+        data: { capability: 'users.manage' },
+        loadComponent: () => import('./staff').then((m) => m.StaffPage),
+      },
+      {
+        path: 'mes-livraisons',
+        title: 'Mes livraisons — Espace livreur',
+        data: { capability: 'courier.panel' },
+        loadComponent: () => import('./courier-space').then((m) => m.CourierSpacePage),
+      },
+      {
         path: 'boxes',
         title: 'Boxes & QR — Administration',
         data: { capability: 'boxes.view' },
@@ -100,6 +118,12 @@ export const ADMIN_ROUTES: Routes = [
         title: 'Client — Administration',
         data: { capability: 'orders.view' },
         loadComponent: () => import('./customers').then((m) => m.CustomerDetailPage),
+      },
+      {
+        path: 'avis',
+        title: 'Avis clients — Administration',
+        data: { capability: 'reviews.manage' },
+        loadComponent: () => import('./reviews').then((m) => m.ReviewsPage),
       },
       {
         path: 'promotions',

@@ -1,6 +1,6 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, map, throwError } from 'rxjs';
+import { Observable, catchError, from, map, mergeMap, throwError } from 'rxjs';
 import { API_BASE_URL } from '../api/api-config';
 import { toApiError } from '../api/api-error';
 import { OrderStatus, Paginated } from '../models/api.models';
@@ -26,6 +26,21 @@ import {
   QrHistoryEntry,
   StockAdjustment,
   StockAlert,
+  AdminCampusPlace,
+  AdminDeliveryZone,
+  CourierInput,
+  CourierRow,
+  DeliveryBoard,
+  DeliveryCard,
+  DeliverySettings,
+  DeliverySuggestion,
+  DispatchResult,
+  StaffInput,
+  StaffRole,
+  StaffRow,
+  AdminReview,
+  AdminReviewPage,
+  AdminReviewUpdate,
 } from '../models/admin.models';
 import { toParams } from '../services/public-api.service';
 
@@ -109,10 +124,26 @@ export class AdminApiService {
       .post(this.url(`variants/${variantId}/stock-adjustments/`), body)
       .pipe(normalize);
   }
+  /** Ruptures puis stocks bas, en une liste (l'API renvoie { counts, out_of_stock, low_stock }). */
   stockAlerts(): Observable<StockAlert[]> {
-    return this.http
-      .get<StockAlert[] | Paginated<StockAlert>>(this.url('stock/alerts/'))
-      .pipe(normalize, map(asList));
+    type Raw =
+      | StockAlert[]
+      | Paginated<StockAlert>
+      | { out_of_stock?: StockAlert[]; low_stock?: StockAlert[] };
+    const tag = (rows: StockAlert[] | undefined, level: 'out_of_stock' | 'low_stock') =>
+      (rows ?? []).map((r) => ({
+        ...r,
+        product_name: r.product_name ?? r.product?.name,
+        availability: r.is_coming_soon ? ('coming_soon' as const) : level,
+      }));
+    return this.http.get<Raw>(this.url('stock/alerts/')).pipe(
+      normalize,
+      map((r) =>
+        Array.isArray(r) || 'results' in r
+          ? asList(r as StockAlert[] | Paginated<StockAlert>)
+          : [...tag(r.out_of_stock, 'out_of_stock'), ...tag(r.low_stock, 'low_stock')],
+      ),
+    );
   }
 
   // ---- Commandes ------------------------------------------------------------
@@ -224,6 +255,16 @@ export class AdminApiService {
     return this.http.get<AdminCustomerDetail>(this.url(`customers/${id}/`)).pipe(normalize);
   }
 
+  // ---- Avis clients ----------------------------------------------------------
+  reviews(query: Record<string, unknown>): Observable<AdminReviewPage> {
+    return this.http
+      .get<AdminReviewPage>(this.url('reviews/'), { params: toParams(query) })
+      .pipe(normalize);
+  }
+  updateReview(id: number, body: AdminReviewUpdate): Observable<AdminReview> {
+    return this.http.patch<AdminReview>(this.url(`reviews/${id}/`), body).pipe(normalize);
+  }
+
   // ---- Traçabilité et statistiques -------------------------------------------
   trackingEvents(query: Record<string, unknown>): Observable<Paginated<AdminTrackingEvent>> {
     return this.http
@@ -240,4 +281,181 @@ export class AdminApiService {
       .get<BoxPerformance>(this.url('analytics/box-performance/'), { params: toParams(query) })
       .pipe(normalize);
   }
+
+  // ---- Exports CSV (analytics.export) ----------------------------------------
+  /**
+   * Fichier CSV produit par le serveur (séparateur « ; », UTF-8, prêt pour Excel).
+   * Téléchargé en Blob : la route est protégée par JWT, un simple lien ne transmettrait pas le jeton.
+   */
+  exportCsv(name: CsvExport, query: Record<string, unknown> = {}): Observable<CsvFile> {
+    return this.http
+      .get(this.url(`exports/${name}.csv`), {
+        params: toParams(query),
+        responseType: 'blob',
+        observe: 'response',
+      })
+      .pipe(
+        map((r) => ({
+          blob: r.body ?? new Blob([], { type: 'text/csv' }),
+          filename: filenameFrom(r.headers.get('Content-Disposition')) ?? `${name}.csv`,
+        })),
+        // En cas d'erreur, le corps JSON arrive lui aussi en Blob : on le relit pour garder le message.
+        catchError((e) =>
+          from(withJsonError(e)).pipe(mergeMap((err) => throwError(() => toApiError(err)))),
+        ),
+      );
+  }
+  // ---- Livraisons et livreurs ---------------------------------------------
+  deliverySettings(): Observable<DeliverySettings> {
+    return this.http.get<DeliverySettings>(this.url('delivery/settings/')).pipe(normalize);
+  }
+  updateDeliverySettings(body: Partial<DeliverySettings>): Observable<DeliverySettings> {
+    return this.http.patch<DeliverySettings>(this.url('delivery/settings/'), body).pipe(normalize);
+  }
+  deliveryBoard(): Observable<DeliveryBoard> {
+    return this.http.get<DeliveryBoard>(this.url('delivery/board/')).pipe(normalize);
+  }
+  deliveryZones(): Observable<AdminDeliveryZone[]> {
+    return this.http.get<AdminDeliveryZone[]>(this.url('delivery/zones/')).pipe(normalize);
+  }
+  createDeliveryZone(body: Partial<AdminDeliveryZone>): Observable<AdminDeliveryZone> {
+    return this.http.post<AdminDeliveryZone>(this.url('delivery/zones/'), body).pipe(normalize);
+  }
+  updateDeliveryZone(id: number, body: Partial<AdminDeliveryZone>): Observable<AdminDeliveryZone> {
+    return this.http
+      .patch<AdminDeliveryZone>(this.url(`delivery/zones/${id}/`), body)
+      .pipe(normalize);
+  }
+  createCampusPlace(body: Partial<AdminCampusPlace>): Observable<AdminCampusPlace> {
+    return this.http.post<AdminCampusPlace>(this.url('delivery/places/'), body).pipe(normalize);
+  }
+  updateCampusPlace(id: number, body: Partial<AdminCampusPlace>): Observable<AdminCampusPlace> {
+    return this.http
+      .patch<AdminCampusPlace>(this.url(`delivery/places/${id}/`), body)
+      .pipe(normalize);
+  }
+  // ---- Personnel & rôles (users.manage) ---------------------------------------
+  staff(): Observable<StaffRow[]> {
+    return this.http.get<StaffRow[]>(this.url('staff/')).pipe(normalize);
+  }
+  staffRoles(): Observable<StaffRole[]> {
+    return this.http.get<StaffRole[]>(this.url('staff/roles/')).pipe(normalize);
+  }
+  createStaff(body: StaffInput): Observable<StaffRow> {
+    return this.http.post<StaffRow>(this.url('staff/'), body).pipe(normalize);
+  }
+  updateStaff(id: number, body: Partial<StaffInput>): Observable<StaffRow> {
+    return this.http.patch<StaffRow>(this.url(`staff/${id}/`), body).pipe(normalize);
+  }
+  resetStaffPassword(id: number): Observable<StaffRow> {
+    return this.http.post<StaffRow>(this.url(`staff/${id}/reset-password/`), {}).pipe(normalize);
+  }
+
+  couriers(): Observable<CourierRow[]> {
+    return this.http.get<CourierRow[]>(this.url('delivery/couriers/')).pipe(normalize);
+  }
+  createCourier(body: CourierInput): Observable<CourierRow> {
+    return this.http.post<CourierRow>(this.url('delivery/couriers/'), body).pipe(normalize);
+  }
+  updateCourier(id: number, body: Partial<CourierInput>): Observable<CourierRow> {
+    return this.http.patch<CourierRow>(this.url(`delivery/couriers/${id}/`), body).pipe(normalize);
+  }
+  resetCourierPassword(id: number): Observable<CourierRow> {
+    return this.http
+      .post<CourierRow>(this.url(`delivery/couriers/${id}/reset-password/`), {})
+      .pipe(normalize);
+  }
+  courierAssignments(id: number): Observable<DeliveryCard[]> {
+    return this.http
+      .get<DeliveryCard[]>(this.url(`delivery/couriers/${id}/assignments/`))
+      .pipe(normalize);
+  }
+  deliverySuggestions(orderId: string, all = false): Observable<DeliverySuggestion[]> {
+    return this.http
+      .get<DeliverySuggestion[]>(this.url(`delivery/shipments/${orderId}/suggestions/`), {
+        params: toParams(all ? { all: 1 } : {}),
+      })
+      .pipe(normalize);
+  }
+  assignDelivery(
+    orderId: string,
+    body: { courier_id: number; force?: boolean; reason?: string },
+  ): Observable<DeliveryCard> {
+    return this.http
+      .post<DeliveryCard>(this.url(`delivery/shipments/${orderId}/assign/`), body)
+      .pipe(normalize);
+  }
+  releaseDelivery(orderId: string, reason: string): Observable<DeliveryCard> {
+    return this.http
+      .post<DeliveryCard>(this.url(`delivery/shipments/${orderId}/release/`), { reason })
+      .pipe(normalize);
+  }
+  dispatchDeliveries(): Observable<DispatchResult> {
+    return this.http
+      .post<DispatchResult>(this.url('delivery/shipments/dispatch/'), {})
+      .pipe(normalize);
+  }
+
+  // ---- Espace livreur -----------------------------------------------------
+  courierMe(): Observable<CourierRow> {
+    return this.http.get<CourierRow>(this.url('courier/me/')).pipe(normalize);
+  }
+  setCourierAvailability(is_available: boolean): Observable<CourierRow> {
+    return this.http.patch<CourierRow>(this.url('courier/me/'), { is_available }).pipe(normalize);
+  }
+  courierQueue(): Observable<DeliveryCard[]> {
+    return this.http.get<DeliveryCard[]>(this.url('courier/queue/')).pipe(normalize);
+  }
+  courierDeliveries(): Observable<{ active: DeliveryCard[]; done: DeliveryCard[] }> {
+    return this.http
+      .get<{ active: DeliveryCard[]; done: DeliveryCard[] }>(this.url('courier/deliveries/'))
+      .pipe(normalize);
+  }
+  courierAction(
+    orderId: string,
+    step: 'claim' | 'pickup' | 'start' | 'deliver' | 'fail' | 'release',
+    body: { note?: string; code?: string; received_by?: string; reason?: string } = {},
+  ): Observable<DeliveryCard> {
+    return this.http
+      .post<DeliveryCard>(this.url(`courier/deliveries/${orderId}/${step}/`), body)
+      .pipe(normalize);
+  }
+}
+
+export type CsvExport = 'orders' | 'box-performance' | 'products' | 'stock-movements';
+export interface CsvFile {
+  blob: Blob;
+  filename: string;
+}
+
+function filenameFrom(disposition: string | null): string | null {
+  const match = /filename="?([^";]+)"?/i.exec(disposition ?? '');
+  return match ? match[1] : null;
+}
+
+async function withJsonError(e: unknown): Promise<unknown> {
+  if (!(e instanceof HttpErrorResponse) || !(e.error instanceof Blob)) return e;
+  try {
+    const error = JSON.parse(await e.error.text());
+    return new HttpErrorResponse({
+      error,
+      status: e.status,
+      statusText: e.statusText,
+      url: e.url ?? undefined,
+    });
+  } catch {
+    return e;
+  }
+}
+
+/** Propose le fichier à l'enregistrement dans le navigateur. */
+export function saveFile({ blob, filename }: CsvFile): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

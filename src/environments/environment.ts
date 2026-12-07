@@ -11,9 +11,9 @@ export const environment = {
   /**
    * MODE DÉMONSTRATION : l'API est simulée dans le navigateur avec des données fictives
    * (src/app/demo/). Un bandeau l'indique sur chaque page.
-   * À PASSER À false dès que l'API Django est en ligne.
+   * Désactivé : le site appelle l'API Django. Démonstration sans serveur : npm run start:demo.
    */
-  demoData: true,
+  demoData: false,
   /**
    * Comptes clients (Phase 2) : true = connexion obligatoire avant de valider une commande.
    * false = l'achat invité reste possible, la connexion est proposée (décision D04).

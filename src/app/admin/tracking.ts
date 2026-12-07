@@ -183,7 +183,7 @@ const EVENT_TONE: Record<EventType, string> = {
         </nav>
       }
       <p class="small muted">
-        Les exports CSV/Excel par box, produit et période sont prévus en phase 2.
+        Les exports CSV par box, produit et période sont disponibles depuis le tableau de bord.
       </p>
     </app-state>
   `,

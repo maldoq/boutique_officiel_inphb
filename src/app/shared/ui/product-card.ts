@@ -4,10 +4,11 @@ import { ProductSummary } from '../../core/models/api.models';
 import { AvailabilityBadge } from './availability-badge';
 import { XofPipe } from './format';
 import { ProductImage } from './product-image';
+import { Stars, formatRating } from './stars';
 
 @Component({
   selector: 'app-product-card',
-  imports: [RouterLink, AvailabilityBadge, XofPipe, ProductImage],
+  imports: [RouterLink, AvailabilityBadge, XofPipe, ProductImage, Stars],
   template: `
     @let p = product();
     <article class="card" [class.compact]="compact()">
@@ -27,6 +28,13 @@ import { ProductImage } from './product-image';
         </h3>
         @if (compact()) {
           <p class="desc small muted">{{ p.short_description }}</p>
+        }
+        @if (p.rating?.count) {
+          <p class="rating small">
+            <app-stars [value]="p.rating!.average" [size]="13" />
+            <span>{{ fmt(p.rating!.average) }}</span>
+            <span class="muted">({{ p.rating!.count }})</span>
+          </p>
         }
         <div class="meta">
           <span class="price">{{ p.price_xof | xof }}</span>
@@ -108,6 +116,13 @@ import { ProductImage } from './product-image';
       outline: 3px solid var(--orange);
       outline-offset: 2px;
     }
+    .rating {
+      display: flex;
+      gap: 0.3rem;
+      align-items: center;
+      margin: 0;
+      font-weight: 700;
+    }
     .desc {
       margin: 0;
       display: -webkit-box;
@@ -142,6 +157,7 @@ import { ProductImage } from './product-image';
   `,
 })
 export class ProductCard {
+  protected fmt = formatRating;
   readonly product = input.required<ProductSummary>();
   readonly compact = input(false);
 }

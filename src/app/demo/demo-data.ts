@@ -102,6 +102,8 @@ export interface DemoOrder {
   payment_status: 'unpaid' | 'pending' | 'paid' | 'failed' | 'refunded';
   customer: { first_name: string; last_name: string; phone: string; email?: string };
   customer_note: string;
+  /** Moyen de paiement choisi (intention ; vide pour l’historique fictif). */
+  payment_method?: string;
   internal_note: string;
   cancellation_reason: string;
   channel: string;

@@ -23,7 +23,11 @@ export type Capability =
   | 'users.manage'
   | 'audit.view'
   | 'settings.manage'
-  | 'promotions.manage';
+  | 'promotions.manage'
+  | 'delivery.view'
+  | 'delivery.manage'
+  | 'reviews.manage'
+  | 'courier.panel';
 
 export interface AdminUser {
   id: number;
@@ -32,6 +36,7 @@ export interface AdminUser {
   last_name: string;
   roles: string[];
   capabilities: Capability[];
+  is_superuser?: boolean;
   must_change_password: boolean;
 }
 
@@ -51,6 +56,7 @@ export interface AdminCategory {
   position?: number;
   is_active: boolean;
   product_count?: number;
+  image_url?: string | null;
 }
 
 export interface AdminImage {
@@ -97,6 +103,9 @@ export interface AdminProduct {
   availability?: Availability;
   availability_label?: string;
   total_stock?: number;
+  /** Miniature de la photo principale (null sans photo). */
+  thumbnail_url?: string | null;
+  variant_count?: number;
   created_at?: string;
   updated_at?: string;
 }
@@ -140,9 +149,11 @@ export interface StockAlert {
   sku: string;
   label?: string;
   product_name?: string;
-  product?: { id: number; name: string };
+  product?: { id: number; name: string; reference?: string; thumbnail_url?: string | null };
   stock_quantity: number;
   low_stock_threshold?: number | null;
+  threshold?: number;
+  is_coming_soon?: boolean;
   availability?: Availability;
 }
 
@@ -154,6 +165,8 @@ export interface OrderSource {
 
 export interface AdminOrderItem {
   id?: number;
+  product_id?: number | null;
+  variant_id?: number | null;
   product_name: string;
   product_reference?: string;
   variant_label: string;
@@ -161,7 +174,17 @@ export interface AdminOrderItem {
   unit_price_xof: number;
   quantity: number;
   line_total_xof: number;
+  /** Photo du produit (miniature). */
+  image_url?: string | null;
   source?: OrderSource | null;
+}
+
+/** Aperçu d'un article (listes) : photo, nom, variante, quantité. */
+export interface ItemPreview {
+  product_name: string;
+  variant_label: string;
+  quantity: number;
+  image_url: string | null;
 }
 
 export interface AdminStatusHistory {
@@ -181,13 +204,22 @@ export interface AdminOrder {
   status_label: string;
   payment_status: PaymentStatus;
   payment_status_label: string;
+  payment_method?: string;
+  payment_method_label?: string;
   fulfillment_method: string;
   channel?: string;
   customer_first_name?: string;
   customer_last_name?: string;
   customer_phone?: string;
   customer_email?: string;
-  customer?: { first_name: string; last_name: string; phone: string; email?: string };
+  customer?: {
+    first_name: string;
+    last_name: string;
+    phone: string;
+    email?: string;
+    affiliation?: string;
+    affiliation_label?: string;
+  };
   pickup_point?: { id: number; name: string } | null;
   pickup_code?: string;
   total_xof: number;
@@ -196,8 +228,13 @@ export interface AdminOrder {
   promo_code?: string | null;
   items?: AdminOrderItem[];
   items_count?: number;
+  items_preview?: ItemPreview[];
   source_box?: { id?: number; code: string; label?: string } | null;
   status_history?: AdminStatusHistory[];
+  allowed_transitions?: OrderStatus[];
+  fulfillment_method_label?: string;
+  /** Livraison : expédition et suivi (null pour un retrait en boutique). */
+  shipment?: AdminShipment | null;
   customer_note?: string;
   internal_note?: string;
   cancellation_reason?: string;
@@ -205,6 +242,19 @@ export interface AdminOrder {
   ready_at?: string | null;
   collected_at?: string | null;
   cancelled_at?: string | null;
+}
+
+export interface AdminShipment extends Omit<
+  import('./api.models').OrderDelivery,
+  'zone' | 'events'
+> {
+  zone: { id: number; code: string; name: string; kind?: 'campus' | 'national' } | null;
+  events: (import('./api.models').DeliveryEvent & {
+    id: number;
+    note: string;
+    source: string;
+    created_by: string | null;
+  })[];
 }
 
 export interface AdminOrderList {
@@ -224,7 +274,7 @@ export interface AdminBox {
   is_active: boolean;
   notes?: string;
   active_qr_count?: number;
-  products?: { id: number; name: string; slug?: string }[];
+  products?: { id: number; name: string; slug?: string; thumbnail_url?: string | null }[];
 }
 
 export interface AdminQrCode {
@@ -235,7 +285,7 @@ export interface AdminQrCode {
   image_png_url: string;
   image_svg_url: string;
   box: { id: number; code: string; label: string };
-  product: { id: number; slug: string; name: string };
+  product: { id: number; slug: string; name: string; thumbnail_url?: string | null };
   replaced_by: number | { id: number; code: string } | null;
   scans_count: number;
   note?: string;
@@ -296,6 +346,18 @@ export interface DashboardSummary {
   low_stock_variants?: number;
   out_of_stock_variants?: number;
   scans?: number;
+  /** Visiteurs ayant ajouté au panier sans commander ÷ visiteurs ayant ajouté (null : non mesurable). */
+  cart_abandonment_rate?: number | null;
+  /** Visiteurs anonymes distincts à chaque étape du tunnel. */
+  funnel?: {
+    scans: number;
+    product_views: number;
+    add_to_cart: number;
+    checkout_started: number;
+    orders: number;
+  };
+  /** Commandes non annulées jour par jour (jours vides à 0). */
+  daily?: { date: string; orders: number; value_xof: number }[];
   top_products_sold?: { product_id?: number; name: string; units: number; value_xof?: number }[];
   top_products_viewed?: { product_id?: number; name: string; views: number }[];
   sales_by_category?: { category: string; value_xof: number; units?: number }[];
@@ -383,6 +445,9 @@ export interface PromoUsage {
 export interface AdminCustomerRow {
   id: number;
   email: string;
+  /** « mme », « m » ou vide si non renseignée. */
+  civility?: string;
+  civility_label?: string;
   first_name: string;
   last_name: string;
   phone: string;
@@ -396,17 +461,8 @@ export interface AdminCustomerRow {
 }
 
 export interface AdminCustomerDetail {
-  customer: {
-    id: number;
-    email: string;
-    first_name: string;
-    last_name: string;
-    phone: string;
-    date_joined?: string;
-    marketing_consent: boolean;
-    marketing_consent_at: string | null;
-    notification_preferences: { email: boolean; sms: boolean; whatsapp: boolean };
-  };
+  /** Même forme que le profil côté client (GET /me/). */
+  customer: import('../customer/customer-auth').Customer;
   /** Même forme que l'historique côté client (GET /me/purchase-history/). */
   history: import('../customer/customer-auth').PurchaseHistory;
   orders: {
@@ -420,5 +476,252 @@ export interface AdminCustomerDetail {
     total_xof: number;
     discount_xof: number;
     promo_code: string | null;
+    items?: ItemPreview[];
   }[];
+  /** Adresses enregistrées par le client. */
+  addresses?: import('../customer/customer-auth').CustomerAddress[];
+}
+
+// ---- Livraisons et livreurs ------------------------------------------------
+
+export type CourierKind = 'internal' | 'external';
+export type CourierProfileType = 'student' | 'agent' | 'independent' | 'company';
+export type Vehicle = 'foot' | 'bike' | 'motorbike' | 'car' | 'van';
+
+export interface DeliverySettings {
+  delivery_enabled: boolean;
+  campus_delivery_enabled: boolean;
+  national_delivery_enabled: boolean;
+  auto_dispatch_enabled: boolean;
+}
+
+export interface AdminCampusPlace {
+  id: number;
+  zone: number;
+  name: string;
+  description: string;
+  is_active: boolean;
+  position: number;
+}
+
+export interface AdminDeliveryZone {
+  id: number;
+  code: string;
+  name: string;
+  kind: 'campus' | 'national';
+  kind_label: string;
+  description: string;
+  fee_xof: number;
+  min_days: number;
+  max_days: number;
+  is_active: boolean;
+  position: number;
+  places: AdminCampusPlace[];
+  couriers_count: number;
+}
+
+export interface CourierRow {
+  id: number;
+  email: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  kind: CourierKind;
+  kind_label: string;
+  profile_type: CourierProfileType;
+  profile_type_label: string;
+  company_name: string;
+  student_number: string;
+  phone: string;
+  vehicle: Vehicle;
+  vehicle_label: string;
+  zones: { id: number; name: string; kind: string }[];
+  max_active_deliveries: number;
+  is_active: boolean;
+  is_available: boolean;
+  available_since: string | null;
+  active_from: string | null;
+  active_until: string | null;
+  period_state: 'upcoming' | 'current' | 'expired';
+  can_work: boolean;
+  account_active: boolean;
+  must_change_password: boolean;
+  last_login: string | null;
+  notes: string;
+  open_deliveries: number;
+  delivered_today: number;
+  delivered_total: number;
+  created_at: string;
+  /** Références des commandes en cours (tableau de bord). */
+  deliveries?: string[];
+  /** Renvoyé une seule fois (création, réinitialisation). */
+  temporary_password?: string;
+}
+
+export interface CourierInput {
+  email?: string;
+  first_name: string;
+  last_name: string;
+  phone: string;
+  kind?: CourierKind;
+  profile_type: CourierProfileType;
+  company_name?: string;
+  student_number?: string;
+  vehicle: Vehicle;
+  zones: number[];
+  max_active_deliveries: number;
+  is_active: boolean;
+  active_from: string | null;
+  active_until: string | null;
+  notes?: string;
+}
+
+export interface CourierRef {
+  id: number;
+  full_name: string;
+  phone: string;
+  kind: CourierKind;
+  vehicle_label: string;
+}
+
+export interface DeliverySuggestion {
+  courier: CourierRef;
+  score: number;
+  load: number;
+  max_active_deliveries: number;
+  reasons: string[];
+}
+
+export interface DeliveryCard {
+  order_id: string;
+  public_reference: string;
+  order_status: string;
+  order_status_label: string;
+  shipment_status: string;
+  shipment_status_label: string;
+  zone: { id: number; name: string; kind: 'campus' | 'national' } | null;
+  city: string;
+  district: string;
+  room_code: string;
+  campus_place: string;
+  landmark: string;
+  address_line?: string;
+  instructions?: string;
+  recipient_name: string;
+  recipient_phone?: string;
+  items_count: number;
+  /** Articles du colis avec leur photo : le livreur reconnaît ce qu'il remet. */
+  items?: ItemPreview[];
+  total_xof: number;
+  fee_xof: number;
+  payment_status: string;
+  payment_method_label: string;
+  customer_affiliation_label: string;
+  ready_at: string | null;
+  waiting_minutes: number | null;
+  estimated_delivery_date: string | null;
+  delivery_attempts: number;
+  courier: CourierRef | null;
+  assignment: {
+    mode: string;
+    mode_label: string;
+    assigned_at: string;
+    picked_up_at: string | null;
+    completed_at: string | null;
+    score: number | null;
+  } | null;
+  suggestions?: DeliverySuggestion[];
+  released_at?: string | null;
+  release_reason?: string;
+}
+
+export interface DeliveryBoard {
+  generated_at: string;
+  settings: DeliverySettings;
+  counts: {
+    preparing: number;
+    queue: number;
+    in_progress: number;
+    delivered_today: number;
+    fees_today_xof: number;
+    couriers_available: number;
+    couriers_active: number;
+  };
+  queue: DeliveryCard[];
+  in_progress: DeliveryCard[];
+  couriers: CourierRow[];
+}
+
+export interface DispatchResult {
+  assigned: { public_reference: string; courier_id: number; courier: string }[];
+  waiting: string[];
+}
+
+// ---- Personnel & rôles (users.manage) ---------------------------------------
+
+export interface StaffRole {
+  code: string;
+  label: string;
+  description: string;
+  capabilities: { code: Capability; label: string }[];
+}
+
+export interface StaffRow {
+  id: number;
+  email: string;
+  first_name: string;
+  last_name: string;
+  phone: string;
+  roles: string[];
+  role_labels: string[];
+  capabilities: Capability[];
+  is_active: boolean;
+  is_superuser: boolean;
+  must_change_password: boolean;
+  last_login: string | null;
+  created_at: string;
+  /** Renvoyé une seule fois (création, réinitialisation). */
+  temporary_password?: string;
+}
+
+export interface StaffInput {
+  email?: string;
+  first_name: string;
+  last_name: string;
+  phone: string;
+  roles: string[];
+  is_active?: boolean;
+}
+
+/** Avis client vu par la modération (GET /admin/reviews/). */
+export interface AdminReview {
+  id: number;
+  product: { id: number; slug: string; name: string };
+  customer: { id: number; name: string; email: string };
+  rating: number;
+  comment: string;
+  verified_purchase: boolean;
+  status: 'pending' | 'published' | 'hidden';
+  status_label: string;
+  moderation_reason: string;
+  moderated_at: string | null;
+  moderated_by: string;
+  reply: string;
+  replied_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminReviewPage {
+  stats: { pending: number; published: number; hidden: number; unanswered_low: number };
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: AdminReview[];
+}
+
+export interface AdminReviewUpdate {
+  status?: 'published' | 'hidden';
+  moderation_reason?: string;
+  reply?: string;
 }

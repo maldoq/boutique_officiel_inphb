@@ -5,9 +5,9 @@ export const environment = {
   mobileAppUrl: null as string | null,
   /**
    * MODE DÉMONSTRATION : true = données fictives servies par src/app/demo/ (aucun appel réseau).
-   * Passer à false pour utiliser l'API Django (ou l'API simulée tools/mock-api) sur le port 8000.
+   * false : API Django (ou API simulée tools/mock-api) sur le port 8000. Démonstration : npm run start:demo.
    */
-  demoData: true,
+  demoData: false,
   /**
    * Comptes clients (Phase 2) : true = connexion obligatoire avant de valider une commande.
    * false = l'achat invité reste possible, la connexion est proposée (décision D04).

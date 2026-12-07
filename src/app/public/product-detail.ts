@@ -2,11 +2,17 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { Meta, Title } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 import { ApiError } from '../core/api/api-error';
-import { ProductDetail, ProductVariant } from '../core/models/api.models';
+import { ProductDetail, ProductVariant, RatingSummary } from '../core/models/api.models';
 import { AttributionStore, CartStore } from '../core/services/cart.store';
-import { CatalogService, TrackingService } from '../core/services/public-api.service';
+import {
+  AppConfigService,
+  CatalogService,
+  TrackingService,
+} from '../core/services/public-api.service';
 import { AvailabilityBadge } from '../shared/ui/availability-badge';
 import { XofPipe } from '../shared/ui/format';
+import { Stars, formatRating } from '../shared/ui/stars';
+import { ProductReviews } from './product-reviews';
 import { ProductImage } from '../shared/ui/product-image';
 import { QtyStepper } from '../shared/ui/qty-stepper';
 import { StateView } from '../shared/ui/state-view';
@@ -26,7 +32,16 @@ const OPTION_SOURCE: Record<OptionKey, 'sizes' | 'colors' | 'models'> = {
 
 @Component({
   selector: 'app-product-detail',
-  imports: [RouterLink, AvailabilityBadge, XofPipe, ProductImage, QtyStepper, StateView],
+  imports: [
+    RouterLink,
+    AvailabilityBadge,
+    XofPipe,
+    ProductImage,
+    QtyStepper,
+    StateView,
+    Stars,
+    ProductReviews,
+  ],
   template: `
     <div class="container page">
       <app-state
@@ -93,6 +108,17 @@ const OPTION_SOURCE: Record<OptionKey, 'sizes' | 'colors' | 'models'> = {
               }
               <h1 id="p-title" class="name">{{ p.name }}</h1>
               <p class="ref small muted">Référence {{ p.reference }}</p>
+              @if (reviewsOn() && rating(); as r) {
+                <a class="rating-link" href="#avis" (click)="toReviews($event)">
+                  @if (r.count) {
+                    <app-stars [value]="r.average" />
+                    <span>{{ fmt(r.average) }}</span>
+                    <span class="muted">· {{ r.count }} avis</span>
+                  } @else {
+                    <span class="muted">Aucun avis · Donner le premier</span>
+                  }
+                </a>
+              }
 
               <div class="price-line">
                 <span class="price big">{{ selected()?.price_xof ?? p.price_xof | xof }}</span>
@@ -234,6 +260,14 @@ const OPTION_SOURCE: Record<OptionKey, 'sizes' | 'colors' | 'models'> = {
             </section>
           </div>
 
+          @if (reviewsOn()) {
+            <app-product-reviews
+              [slug]="p.slug"
+              [comingSoon]="p.is_coming_soon"
+              (ratingChange)="rating.set({ average: $event.average, count: $event.count })"
+            />
+          }
+
           @if (p.related_products.length) {
             <section class="related" aria-labelledby="rel-title">
               <h2 id="rel-title" class="h3">Vous aimerez aussi</h2>
@@ -314,7 +348,20 @@ const OPTION_SOURCE: Record<OptionKey, 'sizes' | 'colors' | 'models'> = {
       margin-bottom: 0.25rem;
     }
     .ref {
+      margin-bottom: 0.5rem;
+    }
+    .rating-link {
+      display: inline-flex;
+      gap: 0.375rem;
+      align-items: center;
       margin-bottom: 1rem;
+      font-size: var(--fs-sm);
+      font-weight: 700;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .rating-link:hover span {
+      text-decoration: underline;
     }
     .price-line {
       display: flex;
@@ -460,6 +507,7 @@ export class ProductDetailPage {
   private attribution = inject(AttributionStore);
   protected cart = inject(CartStore);
   private toast = inject(ToastService);
+  private config = inject(AppConfigService);
   private title = inject(Title);
   private meta = inject(Meta);
 
@@ -473,6 +521,9 @@ export class ProductDetailPage {
   protected selectedId = signal<number | null>(null);
   protected qty = signal(1);
   protected justAdded = signal(false);
+  protected rating = signal<RatingSummary | null>(null);
+  protected reviewsOn = computed(() => this.config.current()?.features.reviews === true);
+  protected fmt = formatRating;
   private viewedSlug: string | null = null;
 
   protected currentImage = computed(() => this.product()?.images[this.imageIndex()] ?? null);
@@ -546,6 +597,7 @@ export class ProductDetailPage {
     this.catalog.product(slug).subscribe({
       next: (p) => {
         this.product.set(p);
+        this.rating.set(p.rating ?? null);
         this.loading.set(false);
         const main = p.images.findIndex((i) => i.is_main);
         this.imageIndex.set(main > 0 ? main : 0);
@@ -574,6 +626,11 @@ export class ProductDetailPage {
         if (e.status === 404) this.title.setTitle('Produit introuvable — Boutique INP-HB');
       },
     });
+  }
+
+  protected toReviews(event: Event): void {
+    event.preventDefault();
+    document.getElementById('avis')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   /** Une option qui n'a qu'une valeur est sélectionnée d'office. */

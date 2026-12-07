@@ -12,24 +12,41 @@ import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angu
 import { Router, RouterLink } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { ApiError } from '../../core/api/api-error';
-import { Customer, CustomerAuthService } from '../../core/customer/customer-auth';
+import {
+  AFFILIATIONS,
+  CIVILITIES,
+  Civility,
+  Customer,
+  CustomerAffiliation,
+  CustomerAuthService,
+} from '../../core/customer/customer-auth';
 import { AppConfigService } from '../../core/services/public-api.service';
 import { FrDatePipe } from '../../shared/ui/format';
+import { PhoneInput, intlPhoneValidator } from '../../shared/ui/phone-input';
+import { AddressesPanel } from './addresses-panel';
 import { AccountNav } from './history-pages';
 import { ToastService } from '../../shared/ui/toast';
 
-type Tab = 'profil' | 'preferences' | 'securite' | 'donnees';
+type Tab = 'profil' | 'adresses' | 'preferences' | 'securite' | 'donnees';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'profil', label: 'Profil' },
+  { id: 'adresses', label: 'Adresses' },
   { id: 'preferences', label: 'Préférences' },
   { id: 'securite', label: 'Sécurité' },
   { id: 'donnees', label: 'Mes données' },
 ];
-const PHONE = /^(\+?225[\s.-]?)?(\d[\s.-]?){10}$|^\+\d[\d\s.-]{7,16}$/;
 
 @Component({
   selector: 'app-account',
-  imports: [ReactiveFormsModule, FormsModule, RouterLink, FrDatePipe, AccountNav],
+  imports: [
+    ReactiveFormsModule,
+    FormsModule,
+    RouterLink,
+    FrDatePipe,
+    AccountNav,
+    PhoneInput,
+    AddressesPanel,
+  ],
   template: `
     <div class="container page">
       @if (auth.customer(); as c) {
@@ -66,6 +83,15 @@ const PHONE = /^(\+?225[\s.-]?)?(\d[\s.-]?){10}$|^\+\d[\d\s.-]{7,16}$/;
               <p class="small muted">Elles sont préremplies lorsque vous passez une commande.</p>
               <div class="form-grid">
                 <div class="field">
+                  <label for="civ">Civilité</label>
+                  <select id="civ" class="select" formControlName="civility">
+                    <option value="">—</option>
+                    @for (cv of civilities; track cv.id) {
+                      <option [value]="cv.id">{{ cv.label }}</option>
+                    }
+                  </select>
+                </div>
+                <div class="field">
                   <label for="fn">Prénom</label>
                   <input
                     id="fn"
@@ -91,25 +117,56 @@ const PHONE = /^(\+?225[\s.-]?)?(\d[\s.-]?){10}$|^\+\d[\d\s.-]{7,16}$/;
                     <p class="error">{{ server()['last_name'] || 'Indiquez votre nom.' }}</p>
                   }
                 </div>
-                <div class="field">
-                  <label for="ph">Téléphone</label>
-                  <input
-                    id="ph"
-                    class="input"
-                    type="tel"
-                    formControlName="phone"
-                    autocomplete="tel"
-                    [attr.aria-invalid]="badP('phone') || null"
-                  />
-                  @if (badP('phone')) {
-                    <p class="error">{{ server()['phone'] || 'Saisissez un numéro valide.' }}</p>
-                  }
-                </div>
+                <app-phone-input
+                  inputId="ph"
+                  [control]="profile.controls.phone"
+                  [showErrors]="submitted()"
+                  [serverError]="server()['phone']"
+                  hint="Tous les pays sont acceptés."
+                />
                 <div class="field">
                   <label for="em">Adresse e-mail</label>
                   <input id="em" class="input" [value]="c.email" disabled />
                   <span class="hint">Pour changer d’adresse, contactez la Boutique.</span>
                 </div>
+              </div>
+              <h2 class="mt">Votre lien avec l’INP-HB</h2>
+              <p class="small muted">
+                Étudiants et personnel peuvent se faire livrer sur le campus, jusqu’en chambre.
+              </p>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="aff">Vous êtes</label>
+                  <select id="aff" class="input" formControlName="affiliation">
+                    @for (a of affiliations; track a.id) {
+                      <option [value]="a.id">{{ a.label }}</option>
+                    }
+                  </select>
+                </div>
+                @if (profile.controls.affiliation.value !== 'external') {
+                  <div class="field">
+                    <label for="sn"
+                      >Matricule / n° agent <span class="optional">(facultatif)</span></label
+                    >
+                    <input id="sn" class="input" formControlName="student_number" />
+                  </div>
+                  <div class="field">
+                    <label for="room"
+                      >Chambre / bureau habituel <span class="optional">(ex. G72)</span></label
+                    >
+                    <input
+                      id="room"
+                      class="input"
+                      formControlName="default_room_code"
+                      autocomplete="off"
+                      [attr.aria-invalid]="!!server()['default_room_code'] || null"
+                    />
+                    <span class="hint">Proposé par défaut pour vos livraisons sur le campus.</span>
+                    @if (server()['default_room_code']) {
+                      <p class="error">{{ server()['default_room_code'] }}</p>
+                    }
+                  </div>
+                }
               </div>
               <div class="row">
                 <button
@@ -128,6 +185,9 @@ const PHONE = /^(\+?225[\s.-]?)?(\d[\s.-]?){10}$|^\+\d[\d\s.-]{7,16}$/;
             </form>
           }
 
+          @case ('adresses') {
+            <app-addresses-panel />
+          }
           @case ('preferences') {
             <section class="panel section" aria-labelledby="pref-t">
               <h2 id="pref-t">Retrait</h2>
@@ -394,13 +454,19 @@ export class AccountPage {
   protected exportInfo = signal<string | null>(null);
   protected deleteError = signal<ApiError | null>(null);
   protected deletePassword = '';
-  private submitted = signal(false);
+  protected submitted = signal(false);
 
   protected profile = this.fb.nonNullable.group({
+    civility: ['' as Civility | ''],
     first_name: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(80)]],
     last_name: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(80)]],
-    phone: ['', [Validators.required, Validators.pattern(PHONE)]],
+    phone: ['', [Validators.required, intlPhoneValidator()]],
+    affiliation: ['external' as CustomerAffiliation],
+    student_number: ['', Validators.maxLength(30)],
+    default_room_code: ['', Validators.maxLength(12)],
   });
+  protected affiliations = AFFILIATIONS;
+  protected civilities = CIVILITIES;
 
   constructor() {
     this.config.load().subscribe({ error: () => undefined });
@@ -413,7 +479,15 @@ export class AccountPage {
   }
 
   protected resetProfile(c: Customer): void {
-    this.profile.reset({ first_name: c.first_name, last_name: c.last_name, phone: c.phone });
+    this.profile.reset({
+      civility: c.civility ?? '',
+      first_name: c.first_name,
+      last_name: c.last_name,
+      phone: c.phone,
+      affiliation: c.affiliation ?? 'external',
+      student_number: c.student_number ?? '',
+      default_room_code: c.default_room_code ?? '',
+    });
   }
 
   protected badP(n: 'first_name' | 'last_name' | 'phone'): boolean {
@@ -428,9 +502,14 @@ export class AccountPage {
     this.saving.set(true);
     this.auth
       .update({
+        ...(v.civility ? { civility: v.civility } : {}),
         first_name: v.first_name.trim(),
         last_name: v.last_name.trim(),
         phone: v.phone.trim(),
+        affiliation: v.affiliation,
+        student_number: v.affiliation === 'external' ? '' : v.student_number.trim(),
+        default_room_code:
+          v.affiliation === 'external' ? '' : v.default_room_code.replace(/\s+/g, '').toUpperCase(),
       })
       .subscribe({
         next: (c) => {

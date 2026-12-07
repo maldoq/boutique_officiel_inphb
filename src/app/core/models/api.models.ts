@@ -51,6 +51,62 @@ export interface ProductSummary {
   availability: Availability;
   availability_label: string;
   has_variants: boolean;
+  /** Avis publiés : moyenne (null sans avis) et nombre. */
+  rating?: RatingSummary;
+}
+
+export interface RatingSummary {
+  average: number | null;
+  count: number;
+}
+
+/** Synthèse renvoyée avec la liste des avis : répartition de « 5 » à « 1 » étoile. */
+export interface RatingDistribution extends RatingSummary {
+  distribution: Record<'5' | '4' | '3' | '2' | '1', number>;
+}
+
+export interface ReviewReply {
+  text: string;
+  replied_at: string;
+}
+
+/** Avis affiché sur la fiche produit (prénom + initiale, jamais l'e-mail). */
+export interface PublicReview {
+  id: number;
+  rating: number;
+  comment: string;
+  author_name: string;
+  author_badge: string;
+  verified_purchase: boolean;
+  created_at: string;
+  edited: boolean;
+  reply: ReviewReply | null;
+}
+
+export interface ReviewPage extends Paginated<PublicReview> {
+  summary: RatingDistribution;
+}
+
+export type ReviewOrdering = 'recent' | 'best' | 'worst';
+
+/** Avis vu par son auteur (statut et motif de masquage). */
+export interface MyReview {
+  id: number;
+  product: { id: number; slug: string; name: string };
+  rating: number;
+  comment: string;
+  verified_purchase: boolean;
+  status: 'pending' | 'published' | 'hidden';
+  status_label: string;
+  moderation_reason: string;
+  created_at: string;
+  updated_at: string;
+  reply: ReviewReply | null;
+}
+
+export interface MyReviewState {
+  review: MyReview | null;
+  verified_purchase: boolean;
 }
 
 export interface ProductVariant {
@@ -91,7 +147,9 @@ export interface ProductQuery {
   max_price?: number;
   availability?: Availability;
   featured?: boolean;
-  ordering?: 'price' | '-price' | 'name' | '-created_at';
+  /** Note moyenne minimale (avis publiés). */
+  min_rating?: number;
+  ordering?: 'price' | '-price' | 'name' | '-created_at' | '-rating';
   page?: number;
   page_size?: number;
 }
@@ -122,10 +180,20 @@ export interface AppConfig {
     customer_accounts: boolean;
     delivery: boolean;
     promo_codes: boolean;
+    /** Avis clients : lecture pour tous, écriture avec un compte client. */
+    reviews?: boolean;
+    reviews_premoderation?: boolean;
   };
-  payment: { enabled: boolean; message: string };
+  payment: {
+    enabled: boolean;
+    message: string;
+    /** Moyens proposés à la commande ; online = false : choix enregistré sans demande de paiement. */
+    methods?: { id: string; label: string; kind: 'mobile_money' | 'on_pickup'; online: boolean }[];
+  };
   limits: { max_qty_per_line: number; max_lines_per_order: number };
   pickup_points: PickupPoint[];
+  /** Zones desservies (vide tant que features.delivery est faux). */
+  delivery_zones?: DeliveryZone[];
   legal_pages: LegalPageRef[];
   maintenance_mode: boolean;
   /** Extension proposée : accroche montrée aux invités pour les avantages d'un compte. */
@@ -226,22 +294,107 @@ export interface CartValidation {
   promo?: PromoResult | null;
 }
 
-export type OrderStatus = 'pending' | 'preparing' | 'ready_for_pickup' | 'collected' | 'cancelled';
+export type OrderStatus =
+  | 'pending'
+  | 'preparing'
+  | 'ready_for_pickup'
+  | 'collected'
+  | 'shipped'
+  | 'delivered'
+  | 'cancelled';
+export type FulfillmentMethod = 'click_and_collect' | 'delivery';
+
+/** Suivi de livraison (Phase 2) : public avec la référence, détaillé avec le téléphone ou le compte. */
+export interface DeliveryEvent {
+  status: string;
+  status_label: string;
+  occurred_at: string;
+  location: string;
+}
+export interface OrderDelivery {
+  status: string;
+  status_label: string;
+  zone: string | null;
+  city: string;
+  carrier: string;
+  tracking_number: string;
+  tracking_url: string;
+  estimated_delivery_date: string | null;
+  shipped_at: string | null;
+  delivered_at: string | null;
+  delivery_attempts: number;
+  events: DeliveryEvent[];
+  recipient_name?: string;
+  recipient_phone?: string;
+  district?: string;
+  address_line?: string;
+  landmark?: string;
+  instructions?: string;
+  room_code?: string;
+  campus_place?: string;
+  courier_name?: string;
+  courier_phone?: string;
+  fee_xof?: number;
+  received_by?: string;
+}
+export interface CampusPlace {
+  id: number;
+  name: string;
+  description: string;
+}
+export interface DeliveryZone {
+  id: number;
+  code: string;
+  name: string;
+  /** campus : livreurs internes, jusqu'en chambre ; national : livreurs externes. */
+  kind?: 'campus' | 'national';
+  description: string;
+  fee_xof: number;
+  min_days: number;
+  max_days: number;
+  /** Profils autorisés (vide : tout le monde). */
+  restricted_to?: string[];
+  places?: CampusPlace[];
+}
+export interface DeliveryAddressPayload {
+  zone_id: number;
+  room_code?: string;
+  campus_place_id?: number;
+  city?: string;
+  district?: string;
+  address_line?: string;
+  landmark?: string;
+  instructions?: string;
+}
 export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'failed' | 'refunded';
 
 export interface OrderCreatePayload {
-  customer: { first_name: string; last_name: string; phone: string; email?: string };
-  fulfillment_method: 'click_and_collect';
-  pickup_point_id: number;
+  customer: {
+    first_name: string;
+    last_name: string;
+    phone: string;
+    email?: string;
+    affiliation?: string;
+  };
+  fulfillment_method: FulfillmentMethod;
+  pickup_point_id?: number;
+  delivery?: DeliveryAddressPayload;
   items: { variant_id: number; quantity: number; source_qr_code?: string }[];
   customer_note?: string;
   accept_terms?: boolean;
   promo_code?: string;
+  /** Moyen de paiement choisi (intention, aucun débit tant que le paiement en ligne est inactif). */
+  payment_method?: string;
 }
 
 export interface OrderLine {
   product_name: string;
+  /** null si le produit n'est plus en vente. */
+  product_slug?: string | null;
+  variant_id?: number | null;
   variant_label: string;
+  /** Photo du produit (miniature), null sans photo. */
+  image_url?: string | null;
   sku?: string;
   unit_price_xof: number;
   quantity: number;
@@ -257,7 +410,14 @@ export interface OrderConfirmation {
   payment_status: PaymentStatus;
   payment_status_label: string;
   payment_message?: string;
-  fulfillment_method: 'click_and_collect';
+  payment_method?: string;
+  payment_method_label?: string;
+  fulfillment_method: FulfillmentMethod;
+  fulfillment_method_label?: string;
+  /** Livraison uniquement (null pour un retrait en boutique). */
+  delivery?: OrderDelivery | null;
+  shipped_at?: string | null;
+  delivered_at?: string | null;
   pickup_point: PickupPoint | null;
   pickup_code?: string;
   pickup_qr_payload?: string;

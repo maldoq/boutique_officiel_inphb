@@ -9,6 +9,7 @@ import { OrderStatus } from '../core/models/api.models';
 import { FrDatePipe, XofPipe } from '../shared/ui/format';
 import { OrderStatusBadge, PaymentStatusBadge } from '../shared/ui/order-badges';
 import { StateView } from '../shared/ui/state-view';
+import { Thumb } from '../shared/ui/thumb';
 import { ToastService } from '../shared/ui/toast';
 import { customerName } from './orders';
 
@@ -21,6 +22,8 @@ const NEXT: Record<OrderStatus, OrderStatus[]> = {
   preparing: ['ready_for_pickup', 'cancelled'],
   ready_for_pickup: ['collected', 'cancelled'],
   collected: [],
+  shipped: [],
+  delivered: [],
   cancelled: [],
 };
 
@@ -41,6 +44,7 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
     StateView,
     OrderStatusBadge,
     PaymentStatusBadge,
+    Thumb,
   ],
   template: `
     <p class="small"><a routerLink="/admin/orders">← Commandes</a></p>
@@ -61,8 +65,72 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
             <app-order-status [status]="o.status" [label]="o.status_label" />
             <span class="small muted">Paiement</span>
             <app-payment-status [status]="o.payment_status" [label]="o.payment_status_label" />
+            @if (o.payment_method_label) {
+              <span class="small muted">Moyen choisi</span>
+              <strong class="small">{{ o.payment_method_label }}</strong>
+            }
           </div>
         </div>
+
+        @if (o.shipment; as sh) {
+          <section class="panel shipment" aria-labelledby="sh-t">
+            <h2 id="sh-t" class="h2">Livraison — {{ sh.status_label }}</h2>
+            <p class="small">
+              {{ sh.recipient_name }} · {{ sh.recipient_phone }} —
+              @if (sh.room_code) {
+                <strong>Chambre {{ sh.room_code }}</strong> ({{ sh.zone?.name }})
+              } @else if (sh.campus_place) {
+                <strong>{{ sh.campus_place }}</strong> ({{ sh.zone?.name }})
+              } @else {
+                {{ sh.city }}{{ sh.district ? ', ' + sh.district : '' }}
+                @if (sh.landmark) {
+                  <br /><span class="muted">Repère : {{ sh.landmark }}</span>
+                }
+              }
+              @if (sh.instructions) {
+                <br /><span class="muted">Instructions : {{ sh.instructions }}</span>
+              }
+            </p>
+            @if (o.customer?.affiliation_label) {
+              <p class="small muted">Client : {{ o.customer!.affiliation_label }}</p>
+            }
+            @if (sh.courier_name) {
+              <p class="small">
+                🛵 Livreur : <strong>{{ sh.courier_name }}</strong>
+                @if (sh.courier_phone) {
+                  · <a [href]="'tel:' + sh.courier_phone">{{ sh.courier_phone }}</a>
+                }
+              </p>
+            } @else if (o.status === 'ready_for_pickup') {
+              <p class="notice notice-info small">
+                En file d’attente des livreurs.
+                <a routerLink="/admin/livraisons">Confier à un livreur</a>
+              </p>
+            }
+            <p class="small muted">
+              {{ sh.carrier || 'Transporteur à désigner' }}
+              @if (sh.tracking_number) {
+                · suivi {{ sh.tracking_number }}
+              }
+              @if (sh.estimated_delivery_date) {
+                · estimée le {{ sh.estimated_delivery_date | frDate: false }}
+              }
+            </p>
+            <ol class="small">
+              @for (e of sh.events; track e.id) {
+                <li>
+                  {{ e.occurred_at | frDate }} — <strong>{{ e.status_label }}</strong>
+                  @if (e.location) {
+                    ({{ e.location }})
+                  }
+                  @if (e.note) {
+                    — {{ e.note }}
+                  }
+                </li>
+              }
+            </ol>
+          </section>
+        }
 
         @if (o.payment_status !== 'paid') {
           <p class="notice notice-info">
@@ -116,7 +184,7 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
             }
           </section>
 
-          <section class="panel">
+          <section class="panel" [hidden]="o.fulfillment_method === 'delivery'">
             <h2 class="h2">Retrait</h2>
             <dl class="kv">
               <div>
@@ -172,10 +240,21 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
                   @for (i of o.items ?? []; track $index) {
                     <tr>
                       <td>
-                        <strong>{{ i.product_name }}</strong>
-                        @if (i.product_reference) {
-                          <br /><span class="small muted">{{ i.product_reference }}</span>
-                        }
+                        <div class="prod">
+                          <app-thumb [src]="i.image_url" [alt]="i.product_name" [size]="56" />
+                          <span>
+                            @if (i.product_id && auth.can('catalog.view')) {
+                              <a [routerLink]="['/admin/products', i.product_id]"
+                                ><strong>{{ i.product_name }}</strong></a
+                              >
+                            } @else {
+                              <strong>{{ i.product_name }}</strong>
+                            }
+                            @if (i.product_reference) {
+                              <br /><span class="small muted">{{ i.product_reference }}</span>
+                            }
+                          </span>
+                        </div>
                       </td>
                       <td>
                         {{ i.variant_label }}<br /><span class="small muted num">{{ i.sku }}</span>
@@ -330,6 +409,11 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
       margin-bottom: 1rem;
       align-items: flex-start;
     }
+    .prod {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+    }
     .h1 {
       font-size: var(--fs-2xl);
       margin: 0;
@@ -433,7 +517,12 @@ export class OrderDetailPage {
   protected reason = '';
   protected pickupCode = '';
   protected name = customerName;
-  protected actions = computed(() => NEXT[this.order()?.status ?? 'collected'] ?? []);
+  /** Transitions annoncées par le serveur (selon le mode de réception), sinon table locale. */
+  protected actions = computed(() => {
+    const o = this.order();
+    if (!o) return [];
+    return (o.allowed_transitions ?? NEXT[o.status] ?? []).filter((s) => s in ACTION_LABEL);
+  });
 
   ngOnInit(): void {
     this.load(true);
@@ -464,6 +553,8 @@ export class OrderDetailPage {
   }
 
   protected label(s: OrderStatus): string {
+    if (s === 'ready_for_pickup' && this.order()?.fulfillment_method === 'delivery')
+      return 'Prête : mettre en file des livreurs';
     return ACTION_LABEL[s] ?? s;
   }
 

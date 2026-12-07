@@ -8,13 +8,14 @@ import { ApiError } from '../core/api/api-error';
 import { AdminBox, AdminQrCode } from '../core/models/admin.models';
 import { ConfirmService } from '../shared/ui/confirm';
 import { StateView } from '../shared/ui/state-view';
+import { ThumbStrip } from '../shared/ui/thumb';
 import { ToastService } from '../shared/ui/toast';
 
 export const BOX_CODE = /^BOX-[A-Z0-9]+(-[A-Z0-9]+)*$/;
 
 @Component({
   selector: 'app-admin-boxes',
-  imports: [RouterLink, ReactiveFormsModule, StateView],
+  imports: [RouterLink, ReactiveFormsModule, StateView, ThumbStrip],
   template: `
     <div class="row-between head">
       <div>
@@ -66,7 +67,10 @@ export const BOX_CODE = /^BOX-[A-Z0-9]+(-[A-Z0-9]+)*$/;
                       }
                     </td>
                     <td class="r num">{{ b.active_qr_count ?? '—' }}</td>
-                    <td class="small">{{ productsOf(b) }}</td>
+                    <td class="small">
+                      <app-thumb-strip [items]="productThumbs(b)" [max]="4" [size]="32" />
+                      <div>{{ productsOf(b) }}</div>
+                    </td>
                     <td>
                       @if (b.is_active) {
                         <span class="badge badge-green">Active</span>
@@ -266,6 +270,11 @@ export class BoxesPage {
       .qrCodes({ is_active: true, page_size: 100 })
       .pipe(catchError((e: ApiError) => (this.multiError.set(e), of(null))))
       .subscribe((r) => r && this.activeQrs.set(r.results));
+  }
+
+  /** Produits exposés en vignettes (repère visuel de la box). */
+  protected productThumbs(b: AdminBox) {
+    return (b.products ?? []).map((p) => ({ product_name: p.name, image_url: p.thumbnail_url }));
   }
 
   protected productsOf(b: AdminBox): string {

@@ -10,6 +10,7 @@ import { Observable, delay, mergeMap, of, throwError } from 'rxjs';
 import { API_BASE_URL } from '../core/api/api-config';
 import { readJson, removeKey, writeJson } from '../core/util/storage';
 import { uuidv4 } from '../core/util/uuid';
+import { PAYMENT_METHODS, paymentMethod } from '../core/payment/payment.models';
 import {
   DEMO_DB_VERSION,
   DEMO_PICKUP,
@@ -256,10 +257,18 @@ function boxOut(id: number) {
   };
 }
 
+/** Miniature de la photo principale d'un produit (comme l'API : null sans photo). */
+function productThumb(productId: number | undefined): string | null {
+  const p = load().products.find((x) => x.id === productId);
+  const img = p ? (p.images.find((x) => x.is_main) ?? p.images[0]) : undefined;
+  return img?.thumbnail_url ?? null;
+}
+
 function adminProduct(p: DemoProduct) {
   const c = cat(p.category);
   return {
     ...p,
+    thumbnail_url: productThumb(p.id),
     category: { id: c.id, name: c.name, slug: c.slug },
     availability: pAvail(p),
     availability_label: LABELS[pAvail(p)],
@@ -280,12 +289,17 @@ function publicOrder(o: DemoOrder, withCode: boolean) {
     status_label: STATUS[o.status],
     payment_status: o.payment_status,
     payment_status_label: PAY[o.payment_status],
+    payment_method: o.payment_method ?? '',
+    payment_method_label: paymentMethod(o.payment_method)?.label ?? '',
     payment_message:
       'Le paiement en ligne n’est pas encore activé. Votre commande est enregistrée et en attente de validation par la Boutique.',
     fulfillment_method: 'click_and_collect',
     pickup_point: DEMO_PICKUP,
     items: o.items.map((i) => ({
       product_name: i.product_name,
+      product_slug: load().products.find((x) => x.id === i.product_id && x.is_active)?.slug ?? null,
+      variant_id: i.variant_id,
+      image_url: productThumb(i.product_id),
       variant_label: i.variant_label,
       sku: i.sku,
       unit_price_xof: i.unit_price_xof,
@@ -329,7 +343,15 @@ function adminOrder(o: DemoOrder) {
     cancellation_reason: o.cancellation_reason,
     items: o.items.map((i) => ({
       ...i,
+      image_url: productThumb(i.product_id),
       source: i.source_qr ? { qr_code: i.source_qr, box_code: i.source_box } : null,
+    })),
+    items_count: o.items.reduce((n, i) => n + i.quantity, 0),
+    items_preview: o.items.map((i) => ({
+      product_name: i.product_name,
+      variant_label: i.variant_label,
+      quantity: i.quantity,
+      image_url: productThumb(i.product_id),
     })),
   };
 }
@@ -484,6 +506,9 @@ interface Route {
 }
 
 const routes: Route[] = [];
+/** Adresses des clients de démonstration (en mémoire, perdues au rechargement). */
+const demoAddresses = new Map<number, Record<string, unknown>[]>();
+let demoAddressSeq = 1;
 /** auth : true ou 'admin' = jeton personnel requis ; 'customer' = jeton client requis. */
 const route = (
   method: string,
@@ -526,6 +551,12 @@ route('GET', '/app/config', () => ({
     enabled: false,
     message:
       'Le paiement en ligne n’est pas encore activé. Votre commande sera enregistrée et validée par la Boutique.',
+    methods: PAYMENT_METHODS.map((x) => ({
+      id: x.id,
+      label: x.label,
+      kind: x.kind,
+      online: false,
+    })),
   },
   limits: { max_qty_per_line: MAX_QTY, max_lines_per_order: 30 },
   pickup_points: [DEMO_PICKUP],
@@ -733,6 +764,7 @@ route('POST', '/orders', ({ body, visitor, channel, headers, customerId }) => {
       ...(c.email ? { email: c.email } : {}),
     },
     customer_note: body.customer_note ?? '',
+    payment_method: paymentMethod(body.payment_method) ? body.payment_method : '',
     internal_note: '',
     cancellation_reason: '',
     channel,
@@ -937,6 +969,11 @@ route('POST', '/auth/register', ({ body }) => {
     date_joined: now(),
   };
   d.customers.push(c);
+  // Adresses saisies à l'inscription (démonstration : gardées en mémoire).
+  const list: Record<string, unknown>[] = [];
+  for (const a of Array.isArray(body?.addresses) ? body.addresses : [])
+    list.push({ ...a, id: demoAddressSeq++, is_default: list.length === 0 || !!a.is_default });
+  demoAddresses.set(c.id, list);
   return created(issueCustomerTokens(c));
 });
 
@@ -1061,6 +1098,19 @@ route(
         payment_status_label: PAY[o.payment_status],
         total_xof: o.total_xof,
         items_count: o.items.reduce((n, i) => n + i.quantity, 0),
+        items: o.items.map((i) => {
+          const p = load().products.find((x) => x.id === i.product_id);
+          const img = p ? (p.images.find((x) => x.is_main) ?? p.images[0]) : undefined;
+          return {
+            product_name: i.product_name,
+            product_slug: p?.is_active ? p.slug : null,
+            variant_id: i.variant_id,
+            variant_label: i.variant_label,
+            quantity: i.quantity,
+            image_url: img?.thumbnail_url ?? null,
+          };
+        }),
+        fulfillment_method: 'click_and_collect',
         pickup_point: { id: DEMO_PICKUP.id, name: DEMO_PICKUP.name },
         created_at: o.created_at,
       })),
@@ -1400,7 +1450,7 @@ route(
           variant_id: v.id,
           sku: v.sku,
           label: v.label,
-          product: { id: p.id, name: p.name },
+          product: { id: p.id, name: p.name, thumbnail_url: productThumb(p.id) },
           stock_quantity: v.stock_quantity,
           low_stock_threshold: v.low_stock_threshold,
           availability: vAvail(p, v),
@@ -1906,6 +1956,81 @@ route(
   true,
 );
 
+// Les fichiers CSV sont produits par le vrai backend : la démonstration le dit au lieu d'inventer un fichier.
+route(
+  'GET',
+  '/admin/exports/:file',
+  () => {
+    throw fail(
+      503,
+      'demo_unsupported',
+      'Les exports CSV ne sont pas disponibles en mode démonstration : ils sont produits par le serveur.',
+    );
+  },
+  true,
+);
+
+// ---- adresses du client (démonstration : en mémoire, perdues au rechargement)
+const addrSummary = (a: Record<string, unknown>) =>
+  a['kind'] === 'campus'
+    ? [a['room_code'] ? `Chambre ${a['room_code']}` : '', 'Campus INP-HB']
+        .filter(Boolean)
+        .join(', ')
+    : [a['address_line'], a['district'], a['city']].filter(Boolean).join(', ') +
+      (a['landmark'] ? ` — ${a['landmark']}` : '');
+const addrOut = (a: Record<string, unknown>) => ({
+  zone_name: '',
+  campus_place_name: '',
+  kind_label: a['kind'] === 'campus' ? 'Sur le campus INP-HB' : 'En ville',
+  ...a,
+  summary: addrSummary(a),
+});
+const myAddresses = (customerId: number | undefined) => {
+  const id = findCustomer(customerId).id;
+  if (!demoAddresses.has(id)) demoAddresses.set(id, []);
+  return demoAddresses.get(id)!;
+};
+route('GET', '/me/addresses', ({ customerId }) => myAddresses(customerId).map(addrOut), 'customer');
+route(
+  'POST',
+  '/me/addresses',
+  ({ customerId, body }) => {
+    const list = myAddresses(customerId);
+    const isDefault = !!body.is_default || list.length === 0;
+    if (isDefault) list.forEach((a) => (a['is_default'] = false));
+    const a = { ...body, id: demoAddressSeq++, is_default: isDefault };
+    list.push(a);
+    return created(addrOut(a));
+  },
+  'customer',
+);
+route(
+  'PATCH',
+  '/me/addresses/:id',
+  ({ customerId, params, body }) => {
+    const list = myAddresses(customerId);
+    const a = list.find((x) => x['id'] === Number(params['id']));
+    if (!a) throw fail(404, 'not_found', 'Adresse introuvable.');
+    if (body.is_default) list.forEach((x) => (x['is_default'] = false));
+    Object.assign(a, body, { is_default: body.is_default || a['is_default'] });
+    return addrOut(a);
+  },
+  'customer',
+);
+route(
+  'DELETE',
+  '/me/addresses/:id',
+  ({ customerId, params }) => {
+    const list = myAddresses(customerId);
+    const i = list.findIndex((x) => x['id'] === Number(params['id']));
+    if (i < 0) throw fail(404, 'not_found', 'Adresse introuvable.');
+    const [gone] = list.splice(i, 1);
+    if (gone['is_default'] && list.length) list[0]['is_default'] = true;
+    return { status: 204, body: null };
+  },
+  'customer',
+);
+
 // ---- codes promo et historique de consommation (Phase 2 : routes et formats proposés, à confirmer)
 route(
   'GET',
@@ -2088,6 +2213,11 @@ route(
       return {
         id: c.id,
         email: c.email,
+        civility: (c as { civility?: string }).civility ?? '',
+        civility_label:
+          ({ mme: 'Madame', m: 'Monsieur' } as Record<string, string>)[
+            (c as { civility?: string }).civility ?? ''
+          ] ?? '',
         first_name: c.first_name,
         last_name: c.last_name,
         phone: c.phone,
@@ -2140,6 +2270,7 @@ route(
           discount_xof: o.discount_xof,
           promo_code: o.promo_code,
         })),
+      addresses: (demoAddresses.get(c.id) ?? []).map(addrOut),
     };
   },
   true,

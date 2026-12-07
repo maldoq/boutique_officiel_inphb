@@ -1,4 +1,4 @@
-import { Component, computed, input, output } from '@angular/core';
+import { Component, ElementRef, computed, inject, input, output, signal } from '@angular/core';
 
 /** AAAA-MM-JJ à l'heure de Côte d'Ivoire (UTC+0, sans heure d'été). */
 export function isoDate(d: Date): string {
@@ -17,72 +17,193 @@ export interface Period {
   date_to: string;
 }
 
+const DAY_MS = 86400000;
+const PRESETS = [7, 30, 90] as const;
+
+/** Sélecteur de période : 7 / 30 / 90 jours en un clic, dates libres dans un petit menu. */
 @Component({
   selector: 'app-period',
   template: `
-    <form class="period" (submit)="$event.preventDefault(); apply(from.value, to.value)">
-      <div class="field">
-        <label [for]="id + '-from'">Du</label>
-        <input
-          #from
-          [id]="id + '-from'"
-          class="input"
-          type="date"
-          [value]="value().date_from"
-          [max]="value().date_to"
-        />
+    <div class="period">
+      <div class="seg" role="group" aria-label="Période">
+        @for (d of presets; track d) {
+          <button
+            type="button"
+            [class.on]="active() === d"
+            [attr.aria-pressed]="active() === d"
+            (click)="last(d)"
+          >
+            {{ d }} j
+          </button>
+        }
+        <button
+          type="button"
+          class="custom"
+          [class.on]="active() === 'custom'"
+          [attr.aria-pressed]="active() === 'custom'"
+          [attr.aria-expanded]="open()"
+          (click)="open.set(!open())"
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <path
+              d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          {{ active() === 'custom' ? range() : 'Dates' }}
+        </button>
       </div>
-      <div class="field">
-        <label [for]="id + '-to'">Au</label>
-        <input
-          #to
-          [id]="id + '-to'"
-          class="input"
-          type="date"
-          [value]="value().date_to"
-          [min]="value().date_from"
-        />
-      </div>
-      <button type="submit" class="btn btn-secondary btn-sm">Appliquer</button>
-      <div class="quick" role="group" aria-label="Périodes rapides">
-        <button type="button" class="link-btn small" (click)="last(7)">7 jours</button>
-        <button type="button" class="link-btn small" (click)="last(30)">30 jours</button>
-        <button type="button" class="link-btn small" (click)="last(90)">90 jours</button>
-      </div>
-    </form>
+
+      @if (open()) {
+        <form
+          class="pop"
+          aria-label="Choisir des dates"
+          (submit)="$event.preventDefault(); apply(from.value, to.value)"
+        >
+          <label
+            >Du
+            <input
+              #from
+              class="input"
+              type="date"
+              [value]="value().date_from"
+              [max]="value().date_to"
+            />
+          </label>
+          <label
+            >Au
+            <input
+              #to
+              class="input"
+              type="date"
+              [value]="value().date_to"
+              [min]="value().date_from"
+            />
+          </label>
+          <div class="pop-actions">
+            <button type="button" class="btn btn-ghost btn-sm" (click)="open.set(false)">
+              Annuler
+            </button>
+            <button type="submit" class="btn btn-primary btn-sm">Appliquer</button>
+          </div>
+        </form>
+      }
+    </div>
   `,
   styles: `
     .period {
-      display: flex;
-      gap: 0.75rem;
-      align-items: flex-end;
-      flex-wrap: wrap;
+      position: relative;
     }
-    .input {
-      min-height: 38px;
-      width: auto;
+    .seg {
+      display: inline-flex;
+      padding: 3px;
+      gap: 2px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
     }
-    .quick {
-      display: flex;
+    .seg button {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      border: 0;
+      background: none;
+      border-radius: 7px;
+      padding: 0.375rem 0.75rem;
+      font: inherit;
+      font-size: var(--fs-sm);
+      color: var(--muted);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .seg button:hover {
+      color: var(--ink);
+    }
+    .seg button.on {
+      background: var(--white);
+      color: var(--ink);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(21, 34, 27, 0.1);
+    }
+    .seg button:focus-visible {
+      outline: 2px solid var(--green);
+      outline-offset: 1px;
+    }
+    .pop {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 0.5rem);
+      z-index: 30;
+      width: 17rem;
+      display: grid;
       gap: 0.75rem;
-      padding-bottom: 0.5rem;
+      padding: 1rem;
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-radius: var(--r-lg);
+      box-shadow: 0 12px 32px rgba(21, 34, 27, 0.12);
+    }
+    .pop label {
+      display: grid;
+      gap: 0.25rem;
+      font-size: var(--fs-sm);
+      color: var(--muted);
+    }
+    .pop .input {
+      width: 100%;
+    }
+    .pop-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.5rem;
     }
   `,
+  host: {
+    '(document:keydown.escape)': 'open.set(false)',
+    '(document:click)': 'closeOutside($event)',
+  },
 })
 export class PeriodPicker {
   readonly value = input.required<Period>();
   readonly changed = output<Period>();
-  protected id = `p${Math.random().toString(36).slice(2, 7)}`;
+  protected readonly presets = PRESETS;
+  protected open = signal(false);
+  private host = inject(ElementRef<HTMLElement>);
+
+  /** Préréglage correspondant à la période affichée, sinon « custom ». */
+  protected active = computed<number | 'custom'>(() => {
+    const { date_from, date_to } = this.value();
+    if (date_to !== isoDate(new Date())) return 'custom';
+    const days = Math.round((Date.parse(date_to) - Date.parse(date_from)) / DAY_MS) + 1;
+    return (PRESETS as readonly number[]).includes(days) ? days : 'custom';
+  });
+
+  protected range = computed(() => {
+    const fmt = (iso: string) => iso.slice(8, 10) + '/' + iso.slice(5, 7);
+    return `${fmt(this.value().date_from)} – ${fmt(this.value().date_to)}`;
+  });
+
+  protected closeOutside(event: Event): void {
+    if (this.open() && !this.host.nativeElement.contains(event.target as Node)) {
+      this.open.set(false);
+    }
+  }
 
   protected apply(from: string, to: string): void {
     if (!from || !to || from > to) return;
+    this.open.set(false);
     this.changed.emit({ date_from: from, date_to: to });
   }
 
   protected last(days: number): void {
     const to = new Date();
+    this.open.set(false);
     this.changed.emit({
-      date_from: isoDate(new Date(to.getTime() - (days - 1) * 86400000)),
+      date_from: isoDate(new Date(to.getTime() - (days - 1) * DAY_MS)),
       date_to: isoDate(to),
     });
   }
@@ -135,20 +256,21 @@ export interface BarItem {
       white-space: nowrap;
     }
     .track {
-      height: 8px;
-      background: var(--surface);
-      border-radius: 4px;
+      height: 6px;
+      background: #edf1ee;
+      border-radius: 3px;
       overflow: hidden;
     }
     .fill {
       display: block;
       height: 100%;
       background: var(--green);
-      border-radius: 4px;
+      border-radius: 3px;
     }
     .val {
-      font-weight: 700;
+      font-weight: 600;
       text-align: right;
+      font-variant-numeric: tabular-nums;
     }
   `,
 })

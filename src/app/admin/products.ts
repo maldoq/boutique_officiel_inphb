@@ -11,13 +11,14 @@ import { Paginated } from '../core/models/api.models';
 import { AvailabilityBadge } from '../shared/ui/availability-badge';
 import { XofPipe } from '../shared/ui/format';
 import { StateView } from '../shared/ui/state-view';
+import { Thumb } from '../shared/ui/thumb';
 import { ToastService } from '../shared/ui/toast';
 
 type Tab = 'produits' | 'categories' | 'alertes';
 
 @Component({
   selector: 'app-admin-products',
-  imports: [RouterLink, ReactiveFormsModule, XofPipe, StateView, AvailabilityBadge],
+  imports: [RouterLink, ReactiveFormsModule, XofPipe, StateView, AvailabilityBadge, Thumb],
   template: `
     <div class="row-between head">
       <h1 class="h1">Catalogue & stocks</h1>
@@ -123,6 +124,7 @@ type Tab = 'produits' | 'categories' | 'alertes';
             <table class="table">
               <thead>
                 <tr>
+                  <th class="ph"><span class="sr-only">Photo</span></th>
                   <th>Référence</th>
                   <th>Produit</th>
                   <th>Catégorie</th>
@@ -135,6 +137,11 @@ type Tab = 'produits' | 'categories' | 'alertes';
               <tbody>
                 @for (p of list()?.results ?? []; track p.id) {
                   <tr>
+                    <td class="ph">
+                      <a [routerLink]="['/admin/products', p.id]" tabindex="-1">
+                        <app-thumb [src]="p.thumbnail_url" [alt]="p.name" [size]="48" />
+                      </a>
+                    </td>
                     <td class="num">{{ p.reference }}</td>
                     <td>
                       <a [routerLink]="['/admin/products', p.id]"
@@ -211,8 +218,13 @@ type Tab = 'produits' | 'categories' | 'alertes';
                   @for (c of categories(); track c.id) {
                     <tr>
                       <td>
-                        <strong>{{ c.name }}</strong
-                        ><br /><span class="small muted">{{ c.slug }}</span>
+                        <div class="prod">
+                          <app-thumb [src]="c.image_url" [alt]="c.name" [size]="40" />
+                          <span>
+                            <strong>{{ c.name }}</strong
+                            ><br /><span class="small muted">{{ c.slug }}</span>
+                          </span>
+                        </div>
                       </td>
                       <td>{{ parentName(c) }}</td>
                       <td class="r num">{{ c.product_count ?? '—' }}</td>
@@ -303,11 +315,20 @@ type Tab = 'produits' | 'categories' | 'alertes';
                 @for (a of alerts(); track a.sku) {
                   <tr>
                     <td>
-                      @if (a.product) {
-                        <a [routerLink]="['/admin/products', a.product.id]">{{ a.product.name }}</a>
-                      } @else {
-                        {{ a.product_name ?? '—' }}
-                      }
+                      <div class="prod">
+                        <app-thumb
+                          [src]="a.product?.thumbnail_url"
+                          [alt]="a.product?.name ?? a.product_name ?? ''"
+                          [size]="44"
+                        />
+                        @if (a.product) {
+                          <a [routerLink]="['/admin/products', a.product.id]">{{
+                            a.product.name
+                          }}</a>
+                        } @else {
+                          {{ a.product_name ?? '—' }}
+                        }
+                      </div>
                     </td>
                     <td>{{ a.label ?? '—' }}</td>
                     <td class="num">{{ a.sku }}</td>
@@ -334,6 +355,17 @@ type Tab = 'produits' | 'categories' | 'alertes';
   styles: `
     .head {
       margin-bottom: 1rem;
+    }
+    .ph {
+      width: 64px;
+    }
+    .ph a {
+      display: inline-block;
+    }
+    .prod {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
     }
     .h1 {
       font-size: var(--fs-2xl);

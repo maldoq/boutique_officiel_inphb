@@ -2,7 +2,8 @@
   "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
   "version": 1,
   "cli": {
-    "packageManager": "npm"
+    "packageManager": "npm",
+    "analytics": "3c54daf0-e44b-4844-8044-80f716c66e3d"
   },
   "newProjectRoot": "projects",
   "projects": {
@@ -55,6 +56,17 @@
                   "with": "src/environments/environment.development.ts"
                 }
               ]
+            },
+            "demo": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true,
+              "fileReplacements": [
+                {
+                  "replace": "src/environments/environment.ts",
+                  "with": "src/environments/environment.demo.ts"
+                }
+              ]
             }
           },
           "defaultConfiguration": "production"
@@ -67,6 +79,9 @@
             },
             "development": {
               "buildTarget": "boutique-web:build:development"
+            },
+            "demo": {
+              "buildTarget": "boutique-web:build:demo"
             }
           },
           "defaultConfiguration": "development"

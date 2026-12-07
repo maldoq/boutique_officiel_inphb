@@ -1,12 +1,16 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { catchError, of } from 'rxjs';
-import { AdminApiService } from '../core/admin/admin-api.service';
+import { AdminApiService, CsvExport, saveFile } from '../core/admin/admin-api.service';
+import { AdminAuthService } from '../core/admin/admin-auth';
 import { ApiError } from '../core/api/api-error';
 import { BoxPerformance, DashboardSummary } from '../core/models/admin.models';
 import { OrderStatus } from '../core/models/api.models';
 import { FrDatePipe, RatePipe, XofPipe, formatXof } from '../shared/ui/format';
 import { StateView } from '../shared/ui/state-view';
+import { ToastService } from '../shared/ui/toast';
+import { Sparkline, SplitBar, TrendChart } from './admin-charts';
+import { Icon } from './admin-icons';
 import { BarItem, Bars, Period, PeriodPicker, defaultPeriod } from './admin-shared';
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
@@ -14,32 +18,37 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
   preparing: 'En préparation',
   ready_for_pickup: 'Prête au retrait',
   collected: 'Retirée',
+  shipped: 'Expédiée',
+  delivered: 'Livrée',
   cancelled: 'Annulée',
 };
 
 @Component({
   selector: 'app-dashboard',
-  imports: [RouterLink, XofPipe, RatePipe, FrDatePipe, StateView, Bars, PeriodPicker],
+  imports: [
+    RouterLink,
+    XofPipe,
+    RatePipe,
+    FrDatePipe,
+    StateView,
+    Bars,
+    PeriodPicker,
+    TrendChart,
+    Sparkline,
+    SplitBar,
+    Icon,
+  ],
   template: `
-    <div class="row-between head">
+    <div class="head">
       <div>
         <h1 class="h1">Tableau de bord</h1>
-        <p class="small muted">
-          Données calculées par l’API pour la période choisie
-          @if (summary()?.period; as p) {
-            (du {{ p.date_from | frDate: false }} au {{ p.date_to | frDate: false }})
-          }
-          .
-        </p>
+        @if (summary()?.period; as p) {
+          <p class="small muted">
+            Du {{ p.date_from | frDate: false }} au {{ p.date_to | frDate: false }}
+          </p>
+        }
       </div>
       <app-period [value]="period()" (changed)="setPeriod($event)" />
-    </div>
-
-    <div class="notice notice-info sep">
-      <strong>Paiement en ligne non activé</strong>
-      La « valeur des commandes » est le montant des commandes non annulées. Elle n’est pas du
-      chiffre d’affaires : seul le CA encaissé compte les commandes réellement payées (0 tant
-      qu’aucun opérateur n’est connecté).
     </div>
 
     <app-state
@@ -49,115 +58,133 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
       loadingText="Chargement des indicateurs…"
     >
       @if (summary(); as s) {
-        <section aria-labelledby="act">
-          <h2 id="act" class="h2">Activité commerciale</h2>
-          <div class="kpis">
-            <div class="kpi">
-              <span class="k-label">Commandes</span
-              ><span class="k-val num">{{ show(s.orders_count) }}</span
-              ><span class="k-note">non annulées</span>
-            </div>
-            <div class="kpi">
-              <span class="k-label">Valeur des commandes</span
-              ><span class="k-val num">{{ money(s.order_value_xof) }}</span
-              ><span class="k-note">non encaissée</span>
-            </div>
-            <div class="kpi strong">
-              <span class="k-label">Chiffre d’affaires encaissé</span
-              ><span class="k-val num">{{ money(s.paid_revenue_xof) }}</span
-              ><span class="k-note">commandes payées uniquement</span>
-            </div>
-            <div class="kpi">
-              <span class="k-label">Panier moyen</span
-              ><span class="k-val num">{{ money(s.average_order_value_xof) }}</span
-              ><span class="k-note">sur la valeur des commandes</span>
-            </div>
-            @if (s.discounts_xof !== undefined) {
-              <div class="kpi">
-                <span class="k-label">Remises accordées</span>
-                <span class="k-val num">{{ money(s.discounts_xof) }}</span>
-                <span class="k-note">{{ show(s.promo_orders_count) }} commande(s) avec code promo</span>
-              </div>
+        <!-- À faire : seulement ce qui demande une action -->
+        @if (todo().length) {
+          <section class="todo" aria-label="À traiter">
+            @for (t of todo(); track t.label) {
+              <a class="todo-item" [routerLink]="t.link" [queryParams]="t.params" [class]="t.tone">
+                <app-icon [name]="t.icon" [size]="16" />
+                <span
+                  ><strong>{{ t.count }}</strong> {{ t.label }}</span
+                >
+                <app-icon name="chevron" [size]="14" />
+              </a>
             }
-          </div>
-        </section>
-
-        <section aria-labelledby="ops">
-          <h2 id="ops" class="h2">Opérations</h2>
-          <div class="kpis">
-            <a class="kpi link" routerLink="/admin/orders" [queryParams]="{ status: 'pending' }"
-              ><span class="k-label">À préparer</span
-              ><span class="k-val num">{{ show(s.orders_to_prepare) }}</span></a
-            >
-            <a
-              class="kpi link"
-              routerLink="/admin/orders"
-              [queryParams]="{ status: 'ready_for_pickup' }"
-              ><span class="k-label">Prêtes au retrait</span
-              ><span class="k-val num">{{ show(s.orders_ready) }}</span></a
-            >
-            <div class="kpi">
-              <span class="k-label">Retirées</span
-              ><span class="k-val num">{{
-                show(s.orders_collected ?? statusCount('collected'))
-              }}</span>
-            </div>
-            <a
-              class="kpi link warn"
-              routerLink="/admin/products"
-              [queryParams]="{ low_stock: 'true' }"
-              ><span class="k-label">Variantes en stock faible</span
-              ><span class="k-val num">{{ show(s.low_stock_variants) }}</span></a
-            >
-            <a
-              class="kpi link danger"
-              routerLink="/admin/products"
-              [queryParams]="{ availability: 'out_of_stock' }"
-              ><span class="k-label">Variantes en rupture</span
-              ><span class="k-val num">{{ show(s.out_of_stock_variants) }}</span></a
-            >
-            <div class="kpi">
-              <span class="k-label">Scans QR</span
-              ><span class="k-val num">{{ show(s.scans) }}</span>
-            </div>
-          </div>
-        </section>
-
-        <div class="cols">
-          <section class="panel">
-            <h3 class="h3">Commandes par statut</h3>
-            <app-bars [items]="byStatus()" />
           </section>
-          <section class="panel">
-            <h3 class="h3">Produits les plus vendus</h3>
+        }
+
+        <section class="tiles" aria-label="Chiffres clés">
+          <div class="tile">
+            <span class="t-label">Commandes</span>
+            <span class="t-val">{{ show(s.orders_count) }}</span>
+            <app-sparkline [values]="dailyOrders()" />
+          </div>
+          <div class="tile">
+            <span class="t-label">Valeur des commandes</span>
+            <span class="t-val">{{ money(s.order_value_xof) }}</span>
+            <app-sparkline [values]="dailyValue()" />
+          </div>
+          <div class="tile">
+            <span class="t-label">Panier moyen</span>
+            <span class="t-val">{{ money(s.average_order_value_xof) }}</span>
+          </div>
+          <div class="tile">
+            <span class="t-label">Encaissé</span>
+            <span class="t-val">{{ money(s.paid_revenue_xof) }}</span>
+            <span class="t-note">{{
+              s.paid_revenue_xof ? 'commandes payées' : 'paiement en ligne non activé'
+            }}</span>
+          </div>
+        </section>
+
+        <section class="card trend" aria-labelledby="tr">
+          <div class="card-head">
+            <h2 id="tr" class="h2">
+              {{ metric() === 'orders' ? 'Commandes' : 'Valeur des commandes' }} par jour
+            </h2>
+            <div class="seg" role="group" aria-label="Indicateur affiché">
+              <button
+                type="button"
+                [class.on]="metric() === 'orders'"
+                [attr.aria-pressed]="metric() === 'orders'"
+                (click)="metric.set('orders')"
+              >
+                Commandes
+              </button>
+              <button
+                type="button"
+                [class.on]="metric() === 'value'"
+                [attr.aria-pressed]="metric() === 'value'"
+                (click)="metric.set('value')"
+              >
+                Valeur
+              </button>
+            </div>
+          </div>
+          @if (trend().length) {
+            <app-trend-chart
+              [points]="trend()"
+              [format]="metric() === 'orders' ? countFmt : moneyFmt"
+              [label]="(metric() === 'orders' ? 'Commandes' : 'Valeur des commandes') + ' par jour'"
+            />
+          } @else {
+            <p class="small muted">Aucune donnée journalière.</p>
+          }
+        </section>
+
+        <div class="grid2">
+          <section class="card" aria-labelledby="st">
+            <h2 id="st" class="h2">Où en sont les commandes</h2>
+            <app-split-bar [items]="statusParts()" emptyText="Aucune commande sur la période." />
+          </section>
+          <section class="card" aria-labelledby="ct">
+            <h2 id="ct" class="h2">Ventes par catégorie</h2>
+            <app-bars [items]="byCategory()" emptyText="Aucune vente sur la période." />
+          </section>
+          <section class="card" aria-labelledby="ts">
+            <h2 id="ts" class="h2">Meilleures ventes</h2>
             <app-bars [items]="topSold()" emptyText="Aucune vente sur la période." />
           </section>
-          <section class="panel">
-            <h3 class="h3">Produits les plus consultés</h3>
-            <app-bars [items]="topViewed()" emptyText="Aucune consultation enregistrée." />
-          </section>
-          <section class="panel">
-            <h3 class="h3">Valeur par catégorie</h3>
-            <app-bars [items]="byCategory()" />
-          </section>
-          <section class="panel">
-            <h3 class="h3">Par point de retrait</h3>
-            <app-bars [items]="byPickup()" />
-          </section>
-          <section class="panel">
-            <h3 class="h3">CA encaissé par moyen de paiement</h3>
-            <app-bars
-              [items]="byPayment()"
-              emptyText="Aucun paiement encaissé : le paiement en ligne n’est pas activé."
-            />
+          <section class="card" aria-labelledby="fu">
+            <h2 id="fu" class="h2">Du QR code à la commande</h2>
+            <app-bars [items]="funnel()" emptyText="Aucune visite enregistrée." />
+            @if (s.cart_abandonment_rate !== undefined && s.cart_abandonment_rate !== null) {
+              <p class="small muted foot">
+                Paniers abandonnés : {{ s.cart_abandonment_rate | rate }}
+              </p>
+            }
           </section>
         </div>
+
+        <details class="more">
+          <summary>Plus de détails</summary>
+          <div class="grid2">
+            <section class="card">
+              <h2 class="h2">Produits les plus consultés</h2>
+              <app-bars [items]="topViewed()" emptyText="Aucune consultation enregistrée." />
+            </section>
+            <section class="card">
+              <h2 class="h2">Par point de retrait</h2>
+              <app-bars [items]="byPickup()" />
+            </section>
+            @if (s.discounts_xof) {
+              <section class="card">
+                <h2 class="h2">Remises</h2>
+                <p class="t-val">{{ money(s.discounts_xof) }}</p>
+                <p class="small muted">
+                  {{ show(s.promo_orders_count) }} commande(s) avec code promo
+                </p>
+              </section>
+            }
+          </div>
+        </details>
       }
     </app-state>
 
-    <section class="boxes" aria-labelledby="bp">
-      <div class="row-between">
-        <h2 id="bp" class="h2">Performance des boxes et des QR codes</h2>
+    <details class="more" (toggle)="onBoxesToggle($event)">
+      <summary>Performance des boxes et des QR codes</summary>
+      <div class="card-head boxes-head">
+        <span></span>
         <div class="seg" role="group" aria-label="Regrouper par">
           <button
             type="button"
@@ -173,7 +200,7 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
             [attr.aria-pressed]="groupBy() === 'box_product'"
             (click)="setGroup('box_product')"
           >
-            Par box et produit
+            Par produit
           </button>
         </div>
       </div>
@@ -198,50 +225,29 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
                   }
                   <th scope="col" class="r">Scans</th>
                   <th scope="col" class="r">Visiteurs</th>
-                  <th scope="col" class="r">Vues produit</th>
-                  <th scope="col" class="r">Ajouts panier</th>
                   <th scope="col" class="r">Commandes</th>
                   <th scope="col" class="r">Scan → commande</th>
-                  <th scope="col" class="r">Valeur attribuée</th>
-                  <th scope="col" class="r">CA encaissé</th>
+                  <th scope="col" class="r">Valeur</th>
                 </tr>
               </thead>
               <tbody>
                 @for (r of p.results; track $index) {
                   <tr>
                     <td>
-                      <strong>{{ r.box.code }}</strong
-                      ><br /><span class="muted">{{ r.box.label }}</span>
+                      {{ r.box.code }}
+                      <span class="muted small d">{{ r.box.label }}</span>
                     </td>
                     @if (groupBy() === 'box_product') {
                       <td>{{ r.product?.name ?? '—' }}</td>
                     }
                     <td class="r num">{{ r.scans }}</td>
                     <td class="r num">{{ r.unique_visitors }}</td>
-                    <td class="r num">{{ r.product_views }}</td>
-                    <td class="r num">{{ r.add_to_cart }}</td>
                     <td class="r num">{{ r.orders_attributed }}</td>
                     <td class="r num">{{ r.rates.scan_to_order | rate }}</td>
                     <td class="r num">{{ r.order_value_attributed_xof | xof }}</td>
-                    <td class="r num">{{ r.paid_revenue_xof | xof }}</td>
                   </tr>
                 }
               </tbody>
-              @if (p.totals; as t) {
-                <tfoot>
-                  <tr class="tot">
-                    <th scope="row" [attr.colspan]="groupBy() === 'box_product' ? 2 : 1">Total</th>
-                    <td class="r num">{{ show(t.scans) }}</td>
-                    <td class="r num">{{ show(t.unique_visitors) }}</td>
-                    <td class="r num">{{ show(t.product_views) }}</td>
-                    <td class="r num">{{ show(t.add_to_cart) }}</td>
-                    <td class="r num">{{ show(t.orders_attributed) }}</td>
-                    <td class="r num">{{ t.rates?.scan_to_order | rate }}</td>
-                    <td class="r num">{{ money(t.order_value_attributed_xof) }}</td>
-                    <td class="r num">{{ money(t.paid_revenue_xof) }}</td>
-                  </tr>
-                </tfoot>
-              }
             </table>
           </div>
           @if (definitions().length) {
@@ -257,108 +263,226 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
               </dl>
             </details>
           }
-          <p class="small muted">
-            Les exports CSV/Excel et la comparaison de périodes sont prévus en phase 2.
-          </p>
         }
       </app-state>
-    </section>
+    </details>
+
+    @if (auth.can('analytics.export')) {
+      <details class="more">
+        <summary>Exporter (Excel)</summary>
+        <p class="small muted">
+          Fichiers CSV de la période affichée, ouverts directement par Excel.
+        </p>
+        <div class="exp-actions">
+          <button
+            type="button"
+            class="btn btn-sm"
+            [disabled]="exporting() !== null"
+            (click)="exportCsv('box-performance', { group_by: groupBy() })"
+          >
+            {{ exporting() === 'box-performance' ? 'Export…' : 'Performance des boxes' }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm"
+            [disabled]="exporting() !== null"
+            (click)="exportCsv('products')"
+          >
+            {{ exporting() === 'products' ? 'Export…' : 'Ventes et vues par produit' }}
+          </button>
+          @if (auth.can('orders.view')) {
+            <button
+              type="button"
+              class="btn btn-sm"
+              [disabled]="exporting() !== null"
+              (click)="exportCsv('orders')"
+            >
+              {{ exporting() === 'orders' ? 'Export…' : 'Commandes' }}
+            </button>
+          }
+          @if (auth.can('stock.view')) {
+            <button
+              type="button"
+              class="btn btn-sm"
+              [disabled]="exporting() !== null"
+              (click)="exportCsv('stock-movements')"
+            >
+              {{ exporting() === 'stock-movements' ? 'Export…' : 'Mouvements de stock' }}
+            </button>
+          }
+        </div>
+      </details>
+    }
   `,
   styles: `
     .head {
-      margin-bottom: 1rem;
-      align-items: flex-end;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem 1rem;
+      margin-bottom: 1.25rem;
     }
     .h1 {
-      font-size: var(--fs-2xl);
+      font-size: var(--fs-xl);
+      font-weight: 700;
       margin: 0;
     }
     .head p {
-      margin: 0.25rem 0 0;
-    }
-    .sep {
-      margin-bottom: 1.5rem;
+      margin: 0.125rem 0 0;
     }
     .h2 {
-      font-size: var(--fs-lg);
-      margin: 1.5rem 0 0.75rem;
-    }
-    .h3 {
       font-size: var(--fs-md);
-      margin-bottom: 0.75rem;
+      font-weight: 600;
+      margin: 0 0 1rem;
     }
-    .kpis {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-      gap: 0.75rem;
+    .todo {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 1.25rem;
     }
-    .kpi {
-      display: grid;
-      gap: 0.125rem;
-      padding: 1rem;
+    .todo-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 0.75rem;
+      border-radius: 999px;
       background: var(--white);
       border: 1px solid var(--line);
-      border-radius: var(--r-md);
       color: var(--ink);
       text-decoration: none;
+      font-size: var(--fs-sm);
     }
-    .kpi.link:hover {
-      border-color: var(--green);
+    .todo-item:hover {
+      border-color: var(--line-strong);
     }
-    .kpi.strong {
-      border-left: 4px solid var(--green);
+    .todo-item app-icon:first-child {
+      color: var(--green);
     }
-    .kpi.warn {
-      border-left: 4px solid var(--orange);
+    .todo-item.warn app-icon:first-child {
+      color: var(--orange);
     }
-    .kpi.danger {
-      border-left: 4px solid var(--danger);
+    .todo-item.danger app-icon:first-child {
+      color: var(--danger);
     }
-    .k-label {
+    .todo-item app-icon:last-child {
+      color: var(--muted);
+    }
+    .tiles {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+    /* 4 tuiles ou 2 × 2, jamais une tuile seule sur sa ligne. */
+    @media (max-width: 1100px) {
+      .tiles {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    .tile,
+    .card {
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-radius: var(--r-lg);
+      padding: 1rem 1.25rem;
+    }
+    .tile {
+      display: grid;
+      gap: 0.25rem;
+      align-content: start;
+    }
+    .t-label {
       font-size: var(--fs-sm);
       color: var(--muted);
+    }
+    .t-val {
+      font-size: 1.375rem;
       font-weight: 600;
+      margin: 0;
     }
-    .k-val {
-      font-size: 1.5rem;
-      font-weight: 800;
-    }
-    .k-note {
+    .t-note {
       font-size: var(--fs-xs);
       color: var(--muted);
     }
-    .cols {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
       gap: 1rem;
-      margin-top: 1.5rem;
+      margin-bottom: 0.5rem;
     }
-    .boxes {
-      margin-top: 2rem;
+    .card-head .h2 {
+      margin: 0;
+    }
+    .trend {
+      margin-bottom: 1rem;
+    }
+    .grid2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+      gap: 1rem;
+    }
+    .foot {
+      margin: 0.75rem 0 0;
     }
     .seg {
-      display: flex;
-      border: 1.5px solid var(--line-strong);
-      border-radius: var(--r-sm);
-      overflow: hidden;
+      display: inline-flex;
+      background: var(--surface);
+      border-radius: 999px;
+      padding: 3px;
     }
     .seg button {
       border: 0;
-      background: var(--white);
-      padding: 0.5rem 0.875rem;
+      background: none;
+      padding: 0.3rem 0.75rem;
+      border-radius: 999px;
       font: inherit;
-      font-size: var(--fs-sm);
+      font-size: var(--fs-xs);
       font-weight: 600;
+      color: var(--muted);
       cursor: pointer;
     }
     .seg button.on {
-      background: var(--green);
-      color: var(--white);
+      background: var(--white);
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(21, 34, 27, 0.12);
     }
-    .tot th,
-    .tot td {
-      background: var(--surface);
-      font-weight: 800;
+    .more {
+      margin-top: 1rem;
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-radius: var(--r-lg);
+      padding: 0.875rem 1.25rem;
+    }
+    .more > summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: var(--fs-sm);
+      color: var(--muted);
+    }
+    .more[open] > summary {
+      margin-bottom: 1rem;
+      color: var(--ink);
+    }
+    .more .card {
+      border-color: #edf1ee;
+    }
+    .boxes-head {
+      margin-bottom: 0.75rem;
+    }
+    .d {
+      display: block;
+    }
+    .r {
+      text-align: right;
+    }
+    .exp-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.75rem;
     }
     .defs {
       margin-top: 1rem;
@@ -366,7 +490,7 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
     }
     .defs summary {
       cursor: pointer;
-      font-weight: 700;
+      font-weight: 600;
     }
     .defs dl {
       display: grid;
@@ -374,8 +498,7 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
       margin: 0.75rem 0 0;
     }
     .defs dt {
-      font-weight: 700;
-      font-family: inherit;
+      font-weight: 600;
     }
     .defs dd {
       margin: 0 0 0.25rem;
@@ -385,6 +508,9 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
 })
 export class DashboardPage {
   private api = inject(AdminApiService);
+  protected auth = inject(AdminAuthService);
+  private toast = inject(ToastService);
+  protected exporting = signal<CsvExport | null>(null);
   protected period = signal<Period>(defaultPeriod());
   protected groupBy = signal<'box' | 'box_product'>('box');
 
@@ -392,8 +518,84 @@ export class DashboardPage {
   protected loadingSummary = signal(true);
   protected summaryError = signal<ApiError | null>(null);
   protected perf = signal<BoxPerformance | null>(null);
-  protected loadingBoxes = signal(true);
+  protected loadingBoxes = signal(false);
   protected boxesError = signal<ApiError | null>(null);
+
+  protected metric = signal<'orders' | 'value'>('orders');
+  protected countFmt = (v: number) => `${new Intl.NumberFormat('fr-FR').format(v)} commande(s)`;
+  protected moneyFmt = (v: number) => formatXof(v);
+  private boxesOpened = false;
+
+  protected dailyOrders = computed(() => (this.summary()?.daily ?? []).map((d) => d.orders));
+  protected dailyValue = computed(() => (this.summary()?.daily ?? []).map((d) => d.value_xof));
+  protected trend = computed(() =>
+    (this.summary()?.daily ?? []).map((d) => ({
+      date: d.date,
+      value: this.metric() === 'orders' ? d.orders : d.value_xof,
+    })),
+  );
+  protected statusParts = computed(() =>
+    this.byStatus().map((b) => ({ label: b.label, value: b.value })),
+  );
+  protected funnel = computed<BarItem[]>(() => {
+    const f = this.summary()?.funnel;
+    if (!f || (!f.scans && !f.product_views)) return [];
+    return [
+      { label: 'Scans de QR code', value: f.scans },
+      { label: 'Fiches produit vues', value: f.product_views },
+      { label: 'Ajouts au panier', value: f.add_to_cart },
+      { label: 'Commandes passées', value: f.orders },
+    ];
+  });
+  protected todo = computed(() => {
+    const s = this.summary();
+    if (!s) return [];
+    const items: {
+      label: string;
+      count: number;
+      icon: string;
+      tone: string;
+      link: string;
+      params: Record<string, string>;
+    }[] = [];
+    if (s.orders_to_prepare)
+      items.push({
+        label: 'commande(s) à préparer',
+        count: s.orders_to_prepare,
+        icon: 'bag',
+        tone: '',
+        link: '/admin/orders',
+        params: { status: 'pending' },
+      });
+    if (s.orders_ready)
+      items.push({
+        label: 'prête(s), en attente de retrait',
+        count: s.orders_ready,
+        icon: 'box',
+        tone: '',
+        link: '/admin/orders',
+        params: { status: 'ready_for_pickup' },
+      });
+    if (s.out_of_stock_variants)
+      items.push({
+        label: 'article(s) en rupture',
+        count: s.out_of_stock_variants,
+        icon: 'alert',
+        tone: 'danger',
+        link: '/admin/products',
+        params: { onglet: 'alertes' },
+      });
+    if (s.low_stock_variants)
+      items.push({
+        label: 'article(s) en stock bas',
+        count: s.low_stock_variants,
+        icon: 'alert',
+        tone: 'warn',
+        link: '/admin/products',
+        params: { onglet: 'alertes' },
+      });
+    return items;
+  });
 
   protected byStatus = computed<BarItem[]>(() => {
     const raw = this.summary()?.orders_by_status;
@@ -461,6 +663,13 @@ export class DashboardPage {
     this.loadBoxes();
   }
 
+  protected onBoxesToggle(event: Event): void {
+    if ((event.target as HTMLDetailsElement).open && !this.boxesOpened) {
+      this.boxesOpened = true;
+      this.loadBoxes();
+    }
+  }
+
   load(): void {
     this.loadingSummary.set(true);
     this.summaryError.set(null);
@@ -471,7 +680,7 @@ export class DashboardPage {
         this.summary.set(s);
         this.loadingSummary.set(false);
       });
-    this.loadBoxes();
+    if (this.boxesOpened) this.loadBoxes();
   }
 
   loadBoxes(): void {
@@ -484,6 +693,20 @@ export class DashboardPage {
         this.perf.set(p);
         this.loadingBoxes.set(false);
       });
+  }
+
+  protected exportCsv(name: CsvExport, extra: Record<string, unknown> = {}): void {
+    this.exporting.set(name);
+    this.api.exportCsv(name, { ...this.period(), ...extra }).subscribe({
+      next: (file) => {
+        this.exporting.set(null);
+        saveFile(file);
+      },
+      error: (e: ApiError) => {
+        this.exporting.set(null);
+        this.toast.show(e.message, 'error', 6000);
+      },
+    });
   }
 
   protected statusCount(status: OrderStatus): number | undefined {

@@ -7,6 +7,7 @@ import { CustomerAuthService } from '../core/customer/customer-auth';
 import { readJson } from '../core/util/storage';
 import { StateView } from '../shared/ui/state-view';
 import { LAST_ORDER_KEY } from './checkout';
+import { paymentMethod } from '../core/payment/payment.models';
 import { OrderView } from './order-view';
 
 /**
@@ -31,6 +32,14 @@ import { OrderView } from './order-view';
           </header>
           <div class="notice notice-info msg">
             <p>{{ paymentMessage() }}</p>
+            @if (mobileMoney() && o.payment_status !== 'paid') {
+              <p>
+                Moyen choisi : <strong>{{ o.payment_method_label }}</strong> —
+                <a [routerLink]="['/commande/paiement', o.public_reference]"
+                  >revoir l’étape de paiement</a
+                >
+              </p>
+            }
           </div>
           @if (hasIgnoredAttribution()) {
             <p class="small muted">
@@ -52,7 +61,13 @@ import { OrderView } from './order-view';
             <a routerLink="/boutique" class="btn btn-ghost">Continuer mes achats</a>
           </div>
           <p class="small muted">
-            Notez votre référence et votre code de retrait : ils vous seront demandés à la Boutique.
+            @if (o.fulfillment_method === 'delivery') {
+              Notez votre référence et votre code : le livreur vous le demandera à la remise du
+              colis.
+            } @else {
+              Notez votre référence et votre code de retrait : ils vous seront demandés à la
+              Boutique.
+            }
           </p>
         }
       </app-state>
@@ -106,6 +121,9 @@ export class ConfirmationPage {
     () =>
       (this.order() as OrderConfirmation | null)?.payment_message ||
       'Le paiement en ligne n’est pas encore activé. Votre commande est enregistrée et en attente de validation par la Boutique.',
+  );
+  protected mobileMoney = computed(
+    () => paymentMethod(this.order()?.payment_method)?.kind === 'mobile_money',
   );
   protected hasIgnoredAttribution = computed(() =>
     ((this.order() as OrderConfirmation | null)?.warnings ?? []).some(

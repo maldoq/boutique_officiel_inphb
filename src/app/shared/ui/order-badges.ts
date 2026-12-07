@@ -7,6 +7,8 @@ const ORDER_TONE: Record<OrderStatus, string> = {
   preparing: 'badge-blue',
   ready_for_pickup: 'badge-green',
   collected: 'badge-grey',
+  shipped: 'badge-blue',
+  delivered: 'badge-grey',
   cancelled: 'badge-red',
 };
 

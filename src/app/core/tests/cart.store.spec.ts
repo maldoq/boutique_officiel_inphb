@@ -98,17 +98,15 @@ describe('CartStore', () => {
     const first = http.expectOne(`${BASE}/cart/validate/`);
     cart.setQuantity(cart.lines()[0].key, 4);
     expect(first.cancelled).toBe(true);
-    http
-      .expectOne(`${BASE}/cart/validate/`)
-      .flush({
-        items: [],
-        subtotal_xof: 48000,
-        discount_xof: 0,
-        fees_xof: 0,
-        total_xof: 48000,
-        currency: 'XOF',
-        is_valid: true,
-      });
+    http.expectOne(`${BASE}/cart/validate/`).flush({
+      items: [],
+      subtotal_xof: 48000,
+      discount_xof: 0,
+      fees_xof: 0,
+      total_xof: 48000,
+      currency: 'XOF',
+      is_valid: true,
+    });
     expect(cart.validation()?.total_xof).toBe(48000);
   });
 

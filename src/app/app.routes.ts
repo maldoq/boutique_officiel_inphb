@@ -49,6 +49,11 @@ export const routes: Routes = [
         loadComponent: () => import('./public/checkout').then((m) => m.CheckoutPage),
       },
       {
+        path: 'commande/paiement/:reference',
+        title: 'Paiement — Boutique INP-HB',
+        loadComponent: () => import('./public/payment').then((m) => m.PaymentPage),
+      },
+      {
         path: 'commande/confirmation/:reference',
         title: 'Commande enregistrée — Boutique INP-HB',
         loadComponent: () => import('./public/confirmation').then((m) => m.ConfirmationPage),
@@ -95,18 +100,19 @@ export const routes: Routes = [
         canActivate: [...accounts, customerAuthGuard],
         loadComponent: () => import('./public/account/account-page').then((m) => m.AccountPage),
       },
-      {
-        path: 'compte/historique',
-        title: 'Mon historique — Boutique INP-HB',
-        canActivate: [...accounts, customerAuthGuard],
-        loadComponent: () =>
-          import('./public/account/history-pages').then((m) => m.PurchaseHistoryPage),
-      },
+      // « Mon historique » fusionné dans « Mes commandes » (articles avec photo, sans dépenses).
+      { path: 'compte/historique', redirectTo: 'commandes' },
       {
         path: 'compte/avantages',
         title: 'Mes avantages — Boutique INP-HB',
         canActivate: [...accounts, customerAuthGuard],
         loadComponent: () => import('./public/account/history-pages').then((m) => m.OffersPage),
+      },
+      {
+        path: 'compte/avis',
+        title: 'Mes avis — Boutique INP-HB',
+        canActivate: [...accounts, customerAuthGuard],
+        loadComponent: () => import('./public/account/my-reviews').then((m) => m.MyReviewsPage),
       },
       {
         path: 'commandes',

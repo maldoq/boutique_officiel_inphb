@@ -22,6 +22,7 @@ import {
 import { ConfirmService } from '../shared/ui/confirm';
 import { XofPipe } from '../shared/ui/format';
 import { StateView } from '../shared/ui/state-view';
+import { Thumb } from '../shared/ui/thumb';
 import { ToastService } from '../shared/ui/toast';
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -37,13 +38,27 @@ function compareAtValidator(group: AbstractControl): ValidationErrors | null {
 
 @Component({
   selector: 'app-admin-product-edit',
-  imports: [ReactiveFormsModule, RouterLink, XofPipe, StateView],
+  imports: [ReactiveFormsModule, RouterLink, XofPipe, StateView, Thumb],
   template: `
     <p class="small"><a routerLink="/admin/products">← Catalogue</a></p>
     <app-state [loading]="loading()" [error]="loadError()" (retry)="load()">
       <form [formGroup]="form" (ngSubmit)="save()" novalidate>
         <div class="row-between head">
-          <h1 class="h1">{{ isNew() ? 'Nouveau produit' : form.value.name || 'Produit' }}</h1>
+          <div class="title">
+            @if (!isNew()) {
+              <app-thumb
+                [src]="mainImage()?.thumbnail_url || mainImage()?.url"
+                [alt]="form.value.name || 'Produit'"
+                [size]="64"
+              />
+            }
+            <div>
+              <h1 class="h1">{{ isNew() ? 'Nouveau produit' : form.value.name || 'Produit' }}</h1>
+              @if (product(); as p) {
+                <span class="small muted num">{{ p.reference }}</span>
+              }
+            </div>
+          </div>
           @if (canManage()) {
             <div class="row">
               @if (!isNew()) {
@@ -270,7 +285,14 @@ function compareAtValidator(group: AbstractControl): ValidationErrors | null {
       @if (!isNew() && product(); as p) {
         <section class="panel">
           <div class="row-between">
-            <h2 class="h2">Variantes et stock</h2>
+            <div class="title">
+              <app-thumb
+                [src]="mainImage()?.thumbnail_url || mainImage()?.url"
+                [alt]="p.name"
+                [size]="40"
+              />
+              <h2 class="h2">Variantes et stock</h2>
+            </div>
             @if (canManage()) {
               <button type="button" class="btn btn-sm" (click)="openVariant(null)">
                 Ajouter une variante
@@ -531,6 +553,11 @@ function compareAtValidator(group: AbstractControl): ValidationErrors | null {
       font-size: var(--fs-2xl);
       margin: 0;
     }
+    .title {
+      display: flex;
+      gap: 0.875rem;
+      align-items: center;
+    }
     .h2 {
       font-size: var(--fs-lg);
       margin-bottom: 0.75rem;
@@ -634,6 +661,11 @@ export class ProductEditPage {
   protected product = signal<AdminProduct | null>(null);
   protected variants = signal<AdminVariant[]>([]);
   protected images = signal<AdminImage[]>([]);
+  /** Photo principale (ou la première) : repère visuel en tête de fiche et du stock. */
+  protected mainImage = computed(() => {
+    const list = this.images();
+    return list.find((i) => i.is_main) ?? list[0] ?? null;
+  });
   protected uploading = signal(false);
   private submitted = signal(false);
   private saved = false;

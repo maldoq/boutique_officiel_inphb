@@ -1,12 +1,14 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AdminApiService } from '../core/admin/admin-api.service';
+import { AdminAuthService } from '../core/admin/admin-auth';
 import { ApiError } from '../core/api/api-error';
 import { AdminCustomerDetail, AdminCustomerRow } from '../core/models/admin.models';
 import { Paginated } from '../core/models/api.models';
 import { FrDatePipe, XofPipe, formatXof } from '../shared/ui/format';
 import { OrderStatusBadge, PaymentStatusBadge } from '../shared/ui/order-badges';
 import { StateView } from '../shared/ui/state-view';
+import { Thumb, ThumbStrip } from '../shared/ui/thumb';
 import { BarItem, Bars } from './admin-shared';
 
 const SORTS = [
@@ -59,8 +61,11 @@ const SORTS = [
         <table class="table">
           <thead>
             <tr>
-              <th>Client</th>
-              <th>Contact</th>
+              <th>Civilité</th>
+              <th>Nom</th>
+              <th>Prénom</th>
+              <th>E-mail</th>
+              <th>Téléphone</th>
               <th>Inscrit le</th>
               <th class="r">Commandes</th>
               <th class="r">Montant commandé</th>
@@ -71,12 +76,33 @@ const SORTS = [
           <tbody>
             @for (c of list()?.results ?? []; track c.id) {
               <tr>
-                <td>
-                  <a [routerLink]="['/admin/clients', c.id]"
-                    ><strong>{{ c.first_name }} {{ c.last_name }}</strong></a
-                  >
+                <td class="nowrap">
+                  @if (c.civility_label) {
+                    {{ c.civility_label }}
+                  } @else {
+                    <span class="muted">—</span>
+                  }
                 </td>
-                <td class="small">{{ c.email }}<br />{{ c.phone }}</td>
+                <td>
+                  <a [routerLink]="['/admin/clients', c.id]" class="name">{{
+                    c.last_name || '—'
+                  }}</a>
+                </td>
+                <td>
+                  <a [routerLink]="['/admin/clients', c.id]" class="name">{{
+                    c.first_name || '—'
+                  }}</a>
+                </td>
+                <td class="small">
+                  <a [href]="'mailto:' + c.email" class="contact">{{ c.email }}</a>
+                </td>
+                <td class="small nowrap">
+                  @if (c.phone) {
+                    <a [href]="'tel:' + c.phone" class="contact num">{{ c.phone }}</a>
+                  } @else {
+                    <span class="muted">—</span>
+                  }
+                </td>
                 <td class="nowrap">{{ c.date_joined | frDate: false }}</td>
                 <td class="r num">
                   {{ c.orders_count }}
@@ -135,6 +161,15 @@ const SORTS = [
     .filters .input,
     .filters .select {
       min-height: 40px;
+    }
+    .name {
+      font-weight: 700;
+    }
+    .contact {
+      color: var(--ink);
+    }
+    .contact:hover {
+      color: var(--green);
     }
     .pager {
       display: flex;
@@ -199,7 +234,17 @@ const MONTHS = [
 
 @Component({
   selector: 'app-admin-customer',
-  imports: [RouterLink, XofPipe, FrDatePipe, StateView, Bars, OrderStatusBadge, PaymentStatusBadge],
+  imports: [
+    RouterLink,
+    XofPipe,
+    FrDatePipe,
+    StateView,
+    Bars,
+    OrderStatusBadge,
+    PaymentStatusBadge,
+    Thumb,
+    ThumbStrip,
+  ],
   template: `
     <p class="small"><a routerLink="/admin/clients">← Clients</a></p>
     <app-state [loading]="loading()" [error]="error()" (retry)="load()">
@@ -207,22 +252,153 @@ const MONTHS = [
         @let c = d.customer;
         @let h = d.history;
         <div class="row-between head">
-          <div>
-            <h1 class="h1">{{ c.first_name }} {{ c.last_name }}</h1>
-            <p class="muted">
-              {{ c.email }} — {{ c.phone }}
-              @if (c.date_joined) {
-                — inscrit le {{ c.date_joined | frDate: false }}
-              }
-            </p>
+          <div class="who">
+            <span class="avatar" aria-hidden="true">{{ initials(c.first_name, c.last_name) }}</span>
+            <div>
+              <h1 class="h1">
+                @if (c.civility_label) {
+                  <span class="civ">{{ c.civility_label }}</span>
+                }
+                {{ c.first_name }} {{ c.last_name }}
+              </h1>
+              <p class="muted small">
+                Client n° {{ c.id }}
+                @if (c.date_joined) {
+                  — inscrit le {{ c.date_joined | frDate: false }}
+                }
+              </p>
+            </div>
           </div>
           <div class="badges">
+            @if (c.affiliation_label) {
+              <span class="badge badge-grey">{{ c.affiliation_label }}</span>
+            }
             @if (c.marketing_consent) {
               <span class="badge badge-green">Accepte les offres</span>
             } @else {
               <span class="badge badge-grey">Pas d’offres commerciales</span>
             }
           </div>
+        </div>
+
+        <div class="cols info">
+          <section class="panel" aria-labelledby="ci">
+            <h2 id="ci" class="h2">Informations du client</h2>
+            <dl class="facts">
+              <div>
+                <dt>Civilité</dt>
+                <dd>{{ c.civility_label || '—' }}</dd>
+              </div>
+              <div>
+                <dt>Nom</dt>
+                <dd>{{ c.last_name || '—' }}</dd>
+              </div>
+              <div>
+                <dt>Prénom</dt>
+                <dd>{{ c.first_name || '—' }}</dd>
+              </div>
+              <div>
+                <dt>E-mail</dt>
+                <dd>
+                  <a [href]="'mailto:' + c.email">{{ c.email }}</a>
+                </dd>
+              </div>
+              <div>
+                <dt>Téléphone</dt>
+                <dd>
+                  @if (c.phone) {
+                    <a [href]="'tel:' + c.phone" class="num">{{ c.phone }}</a>
+                  } @else {
+                    —
+                  }
+                </dd>
+              </div>
+              <div>
+                <dt>Statut</dt>
+                <dd>{{ c.affiliation_label || '—' }}</dd>
+              </div>
+              @if (c.student_number) {
+                <div>
+                  <dt>N° étudiant / matricule</dt>
+                  <dd class="num">{{ c.student_number }}</dd>
+                </div>
+              }
+              @if (c.default_room_code) {
+                <div>
+                  <dt>Chambre habituelle</dt>
+                  <dd class="num">{{ c.default_room_code }}</dd>
+                </div>
+              }
+              <div>
+                <dt>Inscrit le</dt>
+                <dd>{{ c.date_joined ? (c.date_joined | frDate) : '—' }}</dd>
+              </div>
+              <div>
+                <dt>Offres commerciales</dt>
+                <dd>
+                  @if (c.marketing_consent) {
+                    Acceptées
+                    @if (c.marketing_consent_at) {
+                      <span class="muted small"
+                        >le {{ c.marketing_consent_at | frDate: false }}</span
+                      >
+                    }
+                  } @else {
+                    Refusées
+                  }
+                </dd>
+              </div>
+              <div>
+                <dt>Notifications</dt>
+                <dd>{{ channels(c.notification_preferences) }}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="panel" aria-labelledby="ca">
+            <h2 id="ca" class="h2">
+              Adresses enregistrées
+              <span class="count">{{ d.addresses?.length ?? 0 }}</span>
+            </h2>
+            @if (d.addresses?.length) {
+              <ul class="addresses">
+                @for (a of d.addresses; track a.id) {
+                  <li class="addr" [class.default]="a.is_default">
+                    <div class="addr-head">
+                      <strong>{{ a.label }}</strong>
+                      <span class="badge badge-grey">{{ a.kind_label }}</span>
+                      @if (a.is_default) {
+                        <span class="badge badge-green">Principale</span>
+                      }
+                    </div>
+                    <p class="addr-line">{{ a.summary }}</p>
+                    @if (a.zone_name) {
+                      <p class="small muted">Zone : {{ a.zone_name }}</p>
+                    }
+                    @if (a.recipient_name || a.recipient_phone) {
+                      <p class="small">
+                        Destinataire : {{ a.recipient_name || '—' }}
+                        @if (a.recipient_phone) {
+                          —
+                          <a [href]="'tel:' + a.recipient_phone" class="num">{{
+                            a.recipient_phone
+                          }}</a>
+                        }
+                      </p>
+                    }
+                    @if (a.landmark && !a.summary.includes(a.landmark)) {
+                      <p class="small muted">Repère : {{ a.landmark }}</p>
+                    }
+                    @if (a.instructions) {
+                      <p class="small muted">Consignes : {{ a.instructions }}</p>
+                    }
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="small muted">Aucune adresse enregistrée.</p>
+            }
+          </section>
         </div>
 
         <div class="kpis">
@@ -283,7 +459,18 @@ const MONTHS = [
               <tbody>
                 @for (p of h.products; track p.variant_id) {
                   <tr>
-                    <td>{{ p.product_name }}</td>
+                    <td>
+                      <div class="prod">
+                        <app-thumb [src]="p.image_url" [alt]="p.product_name" [size]="40" />
+                        @if (auth.can('catalog.view')) {
+                          <a [routerLink]="['/admin/products', p.product_id]">{{
+                            p.product_name
+                          }}</a>
+                        } @else {
+                          {{ p.product_name }}
+                        }
+                      </div>
+                    </td>
                     <td>{{ p.variant_label }}</td>
                     <td class="r num">{{ p.quantity }}</td>
                     <td class="r num">{{ p.orders_count }}</td>
@@ -307,6 +494,7 @@ const MONTHS = [
               <thead>
                 <tr>
                   <th>Référence</th>
+                  <th>Articles</th>
                   <th>Date</th>
                   <th>Commande</th>
                   <th>Paiement</th>
@@ -322,6 +510,7 @@ const MONTHS = [
                         o.public_reference
                       }}</a>
                     </td>
+                    <td><app-thumb-strip [items]="o.items" [max]="4" [size]="36" /></td>
                     <td class="nowrap">{{ o.created_at | frDate }}</td>
                     <td><app-order-status [status]="o.status" [label]="o.status_label" /></td>
                     <td>
@@ -346,22 +535,9 @@ const MONTHS = [
           </div>
         </section>
 
-        <section class="panel prefs">
-          <h2 class="h2">Préférences de notification</h2>
-          <p class="small">
-            E-mail : {{ c.notification_preferences.email ? 'oui' : 'non' }} — SMS :
-            {{ c.notification_preferences.sms ? 'oui' : 'non' }} — WhatsApp :
-            {{ c.notification_preferences.whatsapp ? 'oui' : 'non' }}
-          </p>
-          @if (c.marketing_consent && c.marketing_consent_at) {
-            <p class="small muted">
-              Accord pour les offres commerciales donné le {{ c.marketing_consent_at | frDate }}.
-            </p>
-          }
-          <p class="small muted">
-            Consultation seule : ces informations sont gérées par le client depuis son espace.
-          </p>
-        </section>
+        <p class="small muted">
+          Consultation seule : le profil et les adresses sont gérés par le client depuis son espace.
+        </p>
       }
     </app-state>
   `,
@@ -369,6 +545,11 @@ const MONTHS = [
     .head {
       margin-bottom: 1rem;
       align-items: flex-start;
+    }
+    .prod {
+      display: flex;
+      gap: 0.625rem;
+      align-items: center;
     }
     .h1 {
       font-size: var(--fs-2xl);
@@ -402,7 +583,7 @@ const MONTHS = [
     }
     .kpi strong {
       font-size: 1.375rem;
-      font-weight: 800;
+      font-weight: 600;
     }
     .kpi .n {
       font-size: var(--fs-xs);
@@ -417,14 +598,107 @@ const MONTHS = [
     .panel {
       margin-bottom: 1rem;
     }
-    .prefs p {
+    .who {
+      display: flex;
+      gap: 0.875rem;
+      align-items: center;
+    }
+    .avatar {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 3.25rem;
+      height: 3.25rem;
+      border-radius: 50%;
+      background: var(--green-soft);
+      color: var(--green-strong);
+      font-weight: 800;
+      font-size: 1.125rem;
+    }
+    .civ {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.7em;
+      margin-right: 0.25rem;
+    }
+    .badges {
+      display: flex;
+      gap: 0.375rem;
+      flex-wrap: wrap;
+    }
+    .info .panel {
+      margin-bottom: 0;
+    }
+    .facts {
+      margin: 0;
+      display: grid;
+      gap: 0;
+    }
+    .facts div {
+      display: grid;
+      grid-template-columns: minmax(8.5rem, 38%) 1fr;
+      gap: 0.75rem;
+      padding: 0.5rem 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .facts div:last-child {
+      border-bottom: 0;
+    }
+    .facts dt {
+      color: var(--muted);
+      font-size: var(--fs-sm);
+      font-weight: 600;
+    }
+    .facts dd {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+    .count {
+      display: inline-grid;
+      place-items: center;
+      min-width: 1.5rem;
+      height: 1.5rem;
+      padding: 0 0.375rem;
+      margin-left: 0.375rem;
+      border-radius: 999px;
+      background: var(--surface);
+      font-size: var(--fs-xs);
+      vertical-align: middle;
+    }
+    .addresses {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 0.625rem;
+    }
+    .addr {
+      padding: 0.75rem 0.875rem;
+      border: 1px solid var(--line);
+      border-radius: var(--r-md);
+    }
+    .addr.default {
+      border-color: var(--green);
+      box-shadow: inset 3px 0 0 var(--green);
+    }
+    .addr-head {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .addr p {
       margin: 0.25rem 0 0;
+    }
+    .addr-line {
+      font-weight: 600;
     }
   `,
 })
 export class CustomerDetailPage {
   readonly id = input.required<string>();
   private api = inject(AdminApiService);
+  protected auth = inject(AdminAuthService);
   protected data = signal<AdminCustomerDetail | null>(null);
   protected loading = signal(true);
   protected error = signal<ApiError | null>(null);
@@ -445,6 +719,15 @@ export class CustomerDetailPage {
       display: formatXof(c.total_xof),
     })),
   );
+
+  protected initials(first: string, last: string): string {
+    return ((first?.[0] ?? '') + (last?.[0] ?? '')).toUpperCase() || '?';
+  }
+
+  protected channels(p: { email: boolean; sms: boolean; whatsapp: boolean }): string {
+    const on = [p.email && 'E-mail', p.sms && 'SMS', p.whatsapp && 'WhatsApp'].filter(Boolean);
+    return on.length ? on.join(', ') : 'Aucune';
+  }
 
   constructor() {
     effect(() => {

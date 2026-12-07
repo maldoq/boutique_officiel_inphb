@@ -1,7 +1,15 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiError } from '../../core/api/api-error';
-import { CustomerAuthService, CustomerOrderSummary } from '../../core/customer/customer-auth';
+import {
+  CustomerAuthService,
+  CustomerOrderItem,
+  CustomerOrderSummary,
+} from '../../core/customer/customer-auth';
+import { CartStore } from '../../core/services/cart.store';
+import { CatalogService } from '../../core/services/public-api.service';
+import { ProductImage } from '../../shared/ui/product-image';
+import { ToastService } from '../../shared/ui/toast';
 import { OrderConfirmation, Paginated } from '../../core/models/api.models';
 import { FrDatePipe, XofPipe } from '../../shared/ui/format';
 import { OrderStatusBadge, PaymentStatusBadge } from '../../shared/ui/order-badges';
@@ -19,6 +27,7 @@ import { AccountNav } from './history-pages';
     OrderStatusBadge,
     PaymentStatusBadge,
     AccountNav,
+    ProductImage,
   ],
   template: `
     <div class="container page">
@@ -36,28 +45,93 @@ import { AccountNav } from './history-pages';
         >
         <ul class="orders">
           @for (o of list()?.results ?? []; track o.public_reference) {
-            <li>
-              <a class="order" [routerLink]="['/commandes', o.public_reference]">
+            <li class="order">
+              <div class="top">
                 <div class="main">
-                  <strong class="num">{{ o.public_reference }}</strong>
+                  <a class="num ref" [routerLink]="['/commandes', o.public_reference]">{{
+                    o.public_reference
+                  }}</a>
                   <span class="small muted"
-                    >{{ o.created_at | frDate }} — {{ o.items_count }} article{{
+                    >{{ o.created_at | frDate }} · {{ o.items_count }} article{{
                       o.items_count > 1 ? 's' : ''
+                    }}
+                    ·
+                    {{
+                      o.fulfillment_method === 'delivery'
+                        ? 'Livraison'
+                        : o.pickup_point
+                          ? 'Retrait : ' + o.pickup_point.name
+                          : 'Retrait en boutique'
                     }}</span
                   >
-                  @if (o.pickup_point) {
-                    <span class="small muted">{{ o.pickup_point.name }}</span>
-                  }
                 </div>
                 <div class="side">
-                  <span class="price">{{ o.total_xof | xof }}</span>
                   <app-order-status [status]="o.status" [label]="o.status_label" />
                   <app-payment-status
                     [status]="o.payment_status"
                     [label]="o.payment_status_label"
                   />
                 </div>
-              </a>
+              </div>
+
+              <ul class="items" aria-label="Articles de la commande">
+                @for (it of shown(o); track $index) {
+                  <li class="item">
+                    <div class="thumb">
+                      <app-product-image [src]="it.image_url" [alt]="it.product_name" />
+                      @if (it.quantity > 1) {
+                        <span class="qty" aria-label="Quantité">×{{ it.quantity }}</span>
+                      }
+                    </div>
+                    <div class="it-txt">
+                      @if (it.product_slug) {
+                        <a [routerLink]="['/produits', it.product_slug]" class="it-name">{{
+                          it.product_name
+                        }}</a>
+                      } @else {
+                        <span class="it-name">{{ it.product_name }}</span>
+                      }
+                      @if (it.variant_label) {
+                        <span class="small muted">{{ it.variant_label }}</span>
+                      }
+                      @if (it.product_slug) {
+                        <button
+                          type="button"
+                          class="link-btn small"
+                          [disabled]="buying() === it.variant_id"
+                          (click)="buyAgain(it.product_slug, it.variant_id)"
+                        >
+                          {{ buying() === it.variant_id ? 'Ajout…' : 'Racheter' }}
+                        </button>
+                      }
+                    </div>
+                  </li>
+                }
+                @if ((o.items?.length ?? 0) > limit && !expanded().has(o.public_reference)) {
+                  <li class="more">
+                    <button
+                      type="button"
+                      class="link-btn small"
+                      (click)="expand(o.public_reference)"
+                    >
+                      + {{ o.items!.length - limit }} autre{{
+                        o.items!.length - limit > 1 ? 's' : ''
+                      }}
+                    </button>
+                  </li>
+                }
+              </ul>
+
+              <div class="bottom">
+                <span class="total"
+                  >Total <strong>{{ o.total_xof | xof }}</strong></span
+                >
+                <a
+                  class="btn btn-secondary btn-sm"
+                  [routerLink]="['/commandes', o.public_reference]"
+                  >Voir le détail</a
+                >
+              </div>
             </li>
           }
         </ul>
@@ -83,53 +157,131 @@ import { AccountNav } from './history-pages';
           </nav>
         }
         <p class="small muted">
-          Une commande passée sans être connecté n’apparaît pas ici : retrouvez-la avec
+          « Racheter » ajoute l’article au panier au prix actuel. Une commande passée sans être
+          connecté n’apparaît pas ici : retrouvez-la avec
           <a routerLink="/suivi">sa référence et votre téléphone</a>.
         </p>
       </app-state>
     </div>
   `,
   styles: `
-    .head {
-      margin-bottom: 1.25rem;
-    }
     h1 {
       font-size: var(--fs-2xl);
-    }
-    .link {
-      font-weight: 700;
     }
     .orders {
       list-style: none;
       margin: 0 0 1rem;
       padding: 0;
       display: grid;
-      gap: 0.75rem;
+      gap: 1rem;
     }
     .order {
-      display: flex;
-      justify-content: space-between;
-      gap: 1rem;
-      flex-wrap: wrap;
-      padding: 1rem 1.25rem;
       border: 1px solid var(--line);
       border-radius: var(--r-md);
-      color: var(--ink);
-      text-decoration: none;
-      transition: border-color 0.15s;
+      background: var(--white);
+      overflow: hidden;
+      transition:
+        border-color 0.15s,
+        box-shadow 0.15s;
     }
     .order:hover {
       border-color: var(--green);
+      box-shadow: 0 10px 30px -22px rgba(21, 34, 27, 0.5);
+    }
+    .top {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      padding: 1rem 1.25rem 0.75rem;
     }
     .main {
       display: grid;
       gap: 0.125rem;
+    }
+    .ref {
+      font-weight: 800;
+      font-size: var(--fs-lg);
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .ref:hover {
+      color: var(--green);
     }
     .side {
       display: flex;
       gap: 0.5rem;
       align-items: center;
       flex-wrap: wrap;
+    }
+    .items {
+      list-style: none;
+      margin: 0;
+      padding: 0.25rem 1.25rem 1rem;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 0.75rem;
+    }
+    .item {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+    }
+    .thumb {
+      position: relative;
+      flex: none;
+      width: 64px;
+      height: 64px;
+      border-radius: var(--r-sm);
+      overflow: hidden;
+      background: var(--surface);
+      border: 1px solid var(--line);
+    }
+    .qty {
+      position: absolute;
+      right: 2px;
+      bottom: 2px;
+      background: var(--ink);
+      color: var(--white);
+      font-size: 0.6875rem;
+      font-weight: 800;
+      padding: 0 0.3rem;
+      border-radius: 999px;
+    }
+    .it-txt {
+      display: grid;
+      gap: 0.0625rem;
+      min-width: 0;
+      justify-items: start;
+    }
+    .it-name {
+      font-weight: 700;
+      color: var(--ink);
+      text-decoration: none;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 100%;
+    }
+    a.it-name:hover {
+      color: var(--green);
+    }
+    .more {
+      display: flex;
+      align-items: center;
+    }
+    .bottom {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.75rem 1.25rem;
+      border-top: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .total strong {
+      font-size: var(--fs-lg);
+      margin-left: 0.25rem;
     }
     .pager {
       display: flex;
@@ -142,10 +294,16 @@ import { AccountNav } from './history-pages';
 })
 export class MyOrdersPage {
   private auth = inject(CustomerAuthService);
+  private catalog = inject(CatalogService);
+  private cart = inject(CartStore);
+  private toast = inject(ToastService);
   protected list = signal<Paginated<CustomerOrderSummary> | null>(null);
   protected loading = signal(true);
   protected error = signal<ApiError | null>(null);
   protected page = signal(1);
+  protected buying = signal<number | null>(null);
+  protected expanded = signal(new Set<string>());
+  protected readonly limit = 4;
 
   constructor() {
     this.load();
@@ -166,9 +324,47 @@ export class MyOrdersPage {
     });
   }
 
+  protected shown(o: CustomerOrderSummary): CustomerOrderItem[] {
+    const items = o.items ?? [];
+    return this.expanded().has(o.public_reference) ? items : items.slice(0, this.limit);
+  }
+
+  protected expand(ref: string): void {
+    this.expanded.update((s) => new Set(s).add(ref));
+  }
+
   protected go(p: number): void {
     this.page.set(Math.max(1, p));
     this.load();
+  }
+
+  /** Rachat : prix et disponibilité relus sur la fiche actuelle, jamais ceux de l'ancienne commande. */
+  protected buyAgain(slug: string, variantId: number): void {
+    this.buying.set(variantId);
+    this.catalog.product(slug).subscribe({
+      next: (p) => {
+        this.buying.set(null);
+        const v = p.variants.find((x) => x.id === variantId);
+        if (!v || v.max_orderable_quantity === 0) {
+          this.toast.show(
+            'Ce choix n’est plus disponible. Ouvrez la fiche pour en choisir un autre.',
+            'info',
+          );
+          return;
+        }
+        const added = this.cart.add(p, v, 1);
+        this.toast.show(
+          added
+            ? `${p.name} (${v.label}) ajouté au panier au prix actuel.`
+            : 'Quantité maximale déjà dans votre panier.',
+          added ? 'success' : 'info',
+        );
+      },
+      error: (e: ApiError) => {
+        this.buying.set(null);
+        this.toast.show(e.status === 404 ? 'Ce produit n’est plus en vente.' : e.message, 'error');
+      },
+    });
   }
 }
 

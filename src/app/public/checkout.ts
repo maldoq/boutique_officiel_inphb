@@ -1,11 +1,28 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  AbstractControl,
+  FormBuilder,
+  ReactiveFormsModule,
+  ValidatorFn,
+  Validators,
+} from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { catchError, of } from 'rxjs';
 import { ApiError } from '../core/api/api-error';
-import { AppConfig, OrderConfirmation, OrderCreatePayload } from '../core/models/api.models';
+import {
+  AppConfig,
+  DeliveryZone,
+  OrderConfirmation,
+  OrderCreatePayload,
+} from '../core/models/api.models';
 import { CartStore } from '../core/services/cart.store';
-import { CustomerAuthService } from '../core/customer/customer-auth';
+import {
+  AFFILIATIONS,
+  CustomerAddress,
+  CustomerAffiliation,
+  CustomerAuthService,
+} from '../core/customer/customer-auth';
+import { ToastService } from '../shared/ui/toast';
 import { environment } from '../../environments/environment';
 import {
   AppConfigService,
@@ -16,12 +33,21 @@ import { readString, writeJson, writeString } from '../core/util/storage';
 import { uuidv4 } from '../core/util/uuid';
 import { XofPipe } from '../shared/ui/format';
 import { PromoCodeBox } from '../shared/ui/promo-code-box';
+import {
+  PAYMENT_METHODS,
+  PaymentMethodInfo,
+  formatNational,
+  paymentMethod,
+  prefixMismatch,
+} from '../core/payment/payment.models';
 
 const IDEMPOTENCY_KEY = 'inphb.checkout.idempotency';
 export const LAST_ORDER_KEY = 'inphb.last_order';
 
 /** Numéros ivoiriens à 10 chiffres (01, 05, 07, 25, 27…) ou format international. Le serveur normalise. */
 const PHONE = /^(\+?225[\s.-]?)?(\d[\s.-]?){10}$|^\+\d[\d\s.-]{7,16}$/;
+/** Chambre sur le campus : lettre(s) du bâtiment puis numéro (G72, B-104, H12A). */
+const ROOM = /^\s*[A-Za-z]{1,3}\s*-?\s*\d{1,4}\s*[A-Za-z]?\s*$/;
 
 /** Correspondance des erreurs serveur (customer.first_name…) vers les champs du formulaire. */
 const FIELD_MAP: Record<string, string> = {
@@ -29,9 +55,18 @@ const FIELD_MAP: Record<string, string> = {
   'customer.last_name': 'last_name',
   'customer.phone': 'phone',
   'customer.email': 'email',
+  'customer.affiliation': 'affiliation',
+  'delivery.zone_id': 'zone_id',
+  'delivery.room_code': 'room_code',
+  'delivery.campus_place_id': 'campus_place_id',
+  'delivery.city': 'city',
+  'delivery.landmark': 'landmark',
+  'delivery.address_line': 'address_line',
+  fulfillment_method: 'zone_id',
   pickup_point_id: 'pickup_point_id',
   customer_note: 'customer_note',
   accept_terms: 'accept_terms',
+  payment_method: 'payment_method',
 };
 
 @Component({
@@ -123,7 +158,10 @@ const FIELD_MAP: Record<string, string> = {
                   <span id="ph-h" class="hint">Il vous sera demandé pour suivre la commande.</span>
                   @if (invalid('phone')) {
                     <p id="ph-e" class="error">
-                      {{ err('phone') || 'Saisissez un numéro valide (10 chiffres).' }}
+                      {{
+                        err('phone') ||
+                          'Saisissez un numéro valide (ex. 07 00 00 00 00, ou +33 6 12 34 56 78 hors Côte d’Ivoire).'
+                      }}
                     </p>
                   }
                 </div>
@@ -143,50 +181,281 @@ const FIELD_MAP: Record<string, string> = {
                   }
                 </div>
               </div>
+              <fieldset class="affiliations">
+                <legend>Vous êtes <span class="optional">(utile pour la livraison)</span></legend>
+                @for (a of affiliations; track a.id) {
+                  <label class="aff" [class.on]="form.value.affiliation === a.id">
+                    <input type="radio" formControlName="affiliation" [value]="a.id" />
+                    <span>
+                      <strong>{{ a.label }}</strong>
+                      <span class="small muted d">{{ a.hint }}</span>
+                    </span>
+                  </label>
+                }
+              </fieldset>
+              @if (invalid('affiliation')) {
+                <p class="error">
+                  {{ err('affiliation') || 'Indiquez votre lien avec l’INP-HB.' }}
+                </p>
+              }
             </section>
 
             <section class="panel" aria-labelledby="s2">
               <h2 id="s2" class="h">
-                <span class="n" aria-hidden="true">2</span> Point de retrait
+                <span class="n" aria-hidden="true">2</span> Mode de réception
               </h2>
-              @if (configError()) {
-                <div class="notice notice-error" role="alert">
-                  <p>{{ configError()!.message }}</p>
-                  <button type="button" class="btn btn-secondary btn-sm" (click)="loadConfig()">
-                    Réessayer
-                  </button>
-                </div>
-              } @else if (!config()) {
-                <p class="row muted small">
-                  <span class="spinner" aria-hidden="true"></span> Chargement des points de retrait…
-                </p>
-              } @else {
+              <div class="modes" role="radiogroup" aria-label="Mode de réception">
+                <label class="mode" [class.on]="!isDelivery()">
+                  <input type="radio" formControlName="fulfillment" value="click_and_collect" />
+                  <span class="mode-ico" aria-hidden="true">🏬</span>
+                  <span>
+                    <strong>Retrait en boutique</strong>
+                    <span class="small muted d">Gratuit — présentez votre code de retrait</span>
+                  </span>
+                </label>
+                @if (deliveryOpen()) {
+                  <label class="mode" [class.on]="isDelivery()">
+                    <input type="radio" formControlName="fulfillment" value="delivery" />
+                    <span class="mode-ico" aria-hidden="true">🚚</span>
+                    <span>
+                      <strong>Livraison</strong>
+                      <span class="small muted d">{{ deliveryHint() }}</span>
+                    </span>
+                  </label>
+                } @else {
+                  <div
+                    class="mode off"
+                    role="radio"
+                    aria-checked="false"
+                    aria-disabled="true"
+                    aria-describedby="dl-soon"
+                    title="La livraison sera bientôt disponible"
+                  >
+                    <span class="mode-ico" aria-hidden="true">🚚</span>
+                    <span>
+                      <strong>Livraison</strong>
+                      <span id="dl-soon" class="small muted d"
+                        >Sur le campus (jusqu’en chambre), puis toute la Côte d’Ivoire</span
+                      >
+                    </span>
+                    <span class="soon">Bientôt disponible</span>
+                  </div>
+                }
+              </div>
+              @if (isDelivery()) {
+                <h3 class="sub">Où livrer ?</h3>
+                @if (savedAddresses().length) {
+                  <div class="saved" role="group" aria-label="Mes adresses enregistrées">
+                    <span class="small muted">Mes adresses :</span>
+                    @for (a of savedAddresses(); track a.id) {
+                      <button
+                        type="button"
+                        class="chip"
+                        [class.on]="usedAddress() === a.id"
+                        [attr.aria-pressed]="usedAddress() === a.id"
+                        [title]="a.summary"
+                        (click)="useAddress(a)"
+                      >
+                        {{ a.kind === 'campus' ? '🎓' : '🏠' }} {{ a.label }}
+                      </button>
+                    }
+                    <a routerLink="/compte" [queryParams]="{ onglet: 'adresses' }" class="small"
+                      >Gérer</a
+                    >
+                  </div>
+                }
                 <fieldset class="pickups">
-                  <legend class="sr-only">Choisissez un point de retrait</legend>
-                  @for (p of config()!.pickup_points; track p.id) {
-                    <label class="pickup" [class.on]="form.value.pickup_point_id === p.id">
-                      <input type="radio" formControlName="pickup_point_id" [value]="p.id" />
-                      <span>
-                        <strong>{{ p.name }}</strong>
-                        @if (p.address) {
-                          <span class="small muted d">{{ p.address }}</span>
+                  <legend class="sr-only">Choisissez la zone de livraison</legend>
+                  @for (z of zones(); track z.id) {
+                    <label
+                      class="pickup"
+                      [class.on]="form.value.zone_id === z.id"
+                      [class.locked]="!zoneAllowed(z)"
+                    >
+                      <input
+                        type="radio"
+                        formControlName="zone_id"
+                        [value]="z.id"
+                        [attr.disabled]="zoneAllowed(z) ? null : true"
+                      />
+                      <span class="grow">
+                        <strong>{{ z.name }}</strong>
+                        @if (z.description) {
+                          <span class="small muted d">{{ z.description }}</span>
                         }
-                        @if (p.opening_hours) {
-                          <span class="small muted d">{{ p.opening_hours }}</span>
-                        }
+                        <span class="small muted d">
+                          {{ delay(z) }}
+                          @if (!zoneAllowed(z)) {
+                            — réservé aux étudiants et au personnel INP-HB
+                          }
+                        </span>
                       </span>
+                      <span class="num fee">{{ z.fee_xof | xof }}</span>
                     </label>
                   } @empty {
-                    <p class="notice notice-warn">
-                      Aucun point de retrait n’est ouvert actuellement. La commande ne peut pas être
-                      passée.
-                    </p>
+                    <p class="notice notice-warn">Aucune zone n’est desservie pour le moment.</p>
                   }
                 </fieldset>
-                @if (invalid('pickup_point_id')) {
-                  <p class="error">
-                    {{ err('pickup_point_id') || 'Choisissez un point de retrait.' }}
+                @if (invalid('zone_id')) {
+                  <p class="error">{{ err('zone_id') || 'Choisissez une zone de livraison.' }}</p>
+                }
+                @if (selectedZone(); as z) {
+                  @if (z.kind === 'campus') {
+                    <div class="spots" role="radiogroup" aria-label="Lieu de remise sur le campus">
+                      <label class="chip" [class.on]="form.value.spot === 'room'">
+                        <input type="radio" formControlName="spot" value="room" /> En chambre
+                      </label>
+                      @if (z.places?.length) {
+                        <label class="chip" [class.on]="form.value.spot === 'place'">
+                          <input type="radio" formControlName="spot" value="place" /> À un lieu du
+                          campus
+                        </label>
+                      }
+                    </div>
+                    @if (form.value.spot === 'room') {
+                      <div class="field">
+                        <label for="room">Numéro de chambre</label>
+                        <input
+                          id="room"
+                          class="input room"
+                          formControlName="room_code"
+                          placeholder="G72"
+                          autocomplete="off"
+                          [attr.aria-invalid]="invalid('room_code')"
+                          aria-describedby="room-h room-e"
+                        />
+                        <span id="room-h" class="hint"
+                          >Bâtiment puis numéro, ex. G72 ou B-104. Le livreur vient jusqu’à votre
+                          porte.</span
+                        >
+                        @if (invalid('room_code')) {
+                          <p id="room-e" class="error">
+                            {{ err('room_code') || 'Numéro de chambre attendu, ex. G72.' }}
+                          </p>
+                        }
+                      </div>
+                    } @else {
+                      <div class="field">
+                        <label for="place">Lieu de remise</label>
+                        <select
+                          id="place"
+                          class="input"
+                          formControlName="campus_place_id"
+                          [attr.aria-invalid]="invalid('campus_place_id')"
+                        >
+                          <option [ngValue]="null" disabled>Choisissez un lieu…</option>
+                          @for (p of z.places ?? []; track p.id) {
+                            <option [ngValue]="p.id">{{ p.name }}</option>
+                          }
+                        </select>
+                        @if (invalid('campus_place_id')) {
+                          <p class="error">
+                            {{ err('campus_place_id') || 'Choisissez un lieu de remise.' }}
+                          </p>
+                        }
+                      </div>
+                    }
+                  } @else {
+                    <div class="form-grid">
+                      <div class="field">
+                        <label for="city">Ville</label>
+                        <input
+                          id="city"
+                          class="input"
+                          formControlName="city"
+                          autocomplete="address-level2"
+                          [attr.aria-invalid]="invalid('city')"
+                        />
+                        @if (invalid('city')) {
+                          <p class="error">{{ err('city') || 'Indiquez la ville.' }}</p>
+                        }
+                      </div>
+                      <div class="field">
+                        <label for="district"
+                          >Commune / quartier <span class="optional">(facultatif)</span></label
+                        >
+                        <input id="district" class="input" formControlName="district" />
+                      </div>
+                    </div>
+                    <div class="field">
+                      <label for="landmark">Point de repère</label>
+                      <input
+                        id="landmark"
+                        class="input"
+                        formControlName="landmark"
+                        placeholder="Ex. derrière la pharmacie du Lac"
+                        [attr.aria-invalid]="invalid('landmark')"
+                      />
+                      @if (invalid('landmark')) {
+                        <p class="error">
+                          {{ err('landmark') || 'Indiquez un point de repère pour le livreur.' }}
+                        </p>
+                      }
+                    </div>
+                    <div class="field">
+                      <label for="addr">Adresse <span class="optional">(facultatif)</span></label>
+                      <input id="addr" class="input" formControlName="address_line" />
+                    </div>
+                  }
+                  <div class="field">
+                    <label for="instr"
+                      >Instructions au livreur <span class="optional">(facultatif)</span></label
+                    >
+                    <input
+                      id="instr"
+                      class="input"
+                      formControlName="instructions"
+                      maxlength="500"
+                      placeholder="Ex. appeler en arrivant au bâtiment"
+                    />
+                  </div>
+                  <p class="notice small">
+                    À la livraison, donnez au livreur votre <strong>code de retrait</strong> : il
+                    confirme la remise du colis.
                   </p>
+                }
+              } @else {
+                <h3 class="sub">Point de retrait</h3>
+                @if (configError()) {
+                  <div class="notice notice-error" role="alert">
+                    <p>{{ configError()!.message }}</p>
+                    <button type="button" class="btn btn-secondary btn-sm" (click)="loadConfig()">
+                      Réessayer
+                    </button>
+                  </div>
+                } @else if (!config()) {
+                  <p class="row muted small">
+                    <span class="spinner" aria-hidden="true"></span> Chargement des points de
+                    retrait…
+                  </p>
+                } @else {
+                  <fieldset class="pickups">
+                    <legend class="sr-only">Choisissez un point de retrait</legend>
+                    @for (p of config()!.pickup_points; track p.id) {
+                      <label class="pickup" [class.on]="form.value.pickup_point_id === p.id">
+                        <input type="radio" formControlName="pickup_point_id" [value]="p.id" />
+                        <span>
+                          <strong>{{ p.name }}</strong>
+                          @if (p.address) {
+                            <span class="small muted d">{{ p.address }}</span>
+                          }
+                          @if (p.opening_hours) {
+                            <span class="small muted d">{{ p.opening_hours }}</span>
+                          }
+                        </span>
+                      </label>
+                    } @empty {
+                      <p class="notice notice-warn">
+                        Aucun point de retrait n’est ouvert actuellement. La commande ne peut pas
+                        être passée.
+                      </p>
+                    }
+                  </fieldset>
+                  @if (invalid('pickup_point_id')) {
+                    <p class="error">
+                      {{ err('pickup_point_id') || 'Choisissez un point de retrait.' }}
+                    </p>
+                  }
                 }
               }
               <div class="field note">
@@ -206,15 +475,94 @@ const FIELD_MAP: Record<string, string> = {
 
             <section class="panel" aria-labelledby="s3">
               <h2 id="s3" class="h"><span class="n" aria-hidden="true">3</span> Paiement</h2>
-              <div class="notice notice-info">
-                <strong>Paiement en ligne non activé</strong>
-                <p>
-                  {{
-                    config()?.payment?.message ||
-                      'Le paiement en ligne n’est pas encore activé. Votre commande sera enregistrée et validée par la Boutique.'
-                  }}
+              <p class="small muted">Choisissez comment vous souhaitez régler cette commande.</p>
+              <fieldset class="methods" aria-describedby="pm-e">
+                <legend class="sr-only">Moyen de paiement</legend>
+                @for (m of methods(); track m.id) {
+                  <label class="method" [class.on]="form.value.payment_method === m.id">
+                    <input type="radio" formControlName="payment_method" [value]="m.id" />
+                    <span
+                      class="logo"
+                      [style.background]="m.bg"
+                      [style.color]="m.fg"
+                      aria-hidden="true"
+                      >{{ m.initials }}</span
+                    >
+                    <span class="m-text">
+                      <strong>{{
+                        m.kind !== 'mobile_money' && isDelivery()
+                          ? 'Paiement à la livraison'
+                          : m.label
+                      }}</strong>
+                      <span class="small muted">{{
+                        m.kind === 'mobile_money'
+                          ? 'Mobile Money'
+                          : isDelivery()
+                            ? 'Espèces ou Mobile Money au livreur'
+                            : 'Espèces ou Mobile Money au comptoir'
+                      }}</span>
+                    </span>
+                  </label>
+                }
+              </fieldset>
+              @if (invalid('payment_method')) {
+                <p id="pm-e" class="error">
+                  {{ err('payment_method') || 'Choisissez un moyen de paiement.' }}
                 </p>
-              </div>
+              }
+
+              @if (selectedMethod(); as m) {
+                @if (m.kind === 'mobile_money') {
+                  <div class="field pay-phone">
+                    <label for="pp">Numéro {{ m.label }} à débiter</label>
+                    <input
+                      id="pp"
+                      class="input num"
+                      type="tel"
+                      inputmode="tel"
+                      formControlName="payment_phone"
+                      autocomplete="tel"
+                      placeholder="07 00 00 00 00"
+                      [attr.aria-invalid]="invalid('payment_phone')"
+                      aria-describedby="pp-h pp-e"
+                    />
+                    <span id="pp-h" class="hint">
+                      Vous validerez la demande {{ m.validation }}.
+                      @if (m.prefixes.length) {
+                        Numéros {{ m.label }} : {{ m.prefixes.join(', ') }}…
+                      }
+                    </span>
+                    @if (invalid('payment_phone')) {
+                      <p id="pp-e" class="error">Saisissez le numéro du compte {{ m.label }}.</p>
+                    } @else if (phoneWarning()) {
+                      <p class="warn small" role="status">
+                        Ce numéro ne semble pas être un numéro {{ m.label }} : vérifiez-le.
+                      </p>
+                    }
+                  </div>
+                } @else {
+                  <p class="notice small pickup-pay">
+                    Vous réglerez
+                    <strong>{{ (cart.validation()?.total_xof ?? 0) + deliveryFee() | xof }}</strong>
+                    @if (isDelivery()) {
+                      au livreur, à la remise du colis, en espèces ou par Mobile Money.
+                    } @else {
+                      à la Boutique au moment du retrait, en espèces ou par Mobile Money.
+                    }
+                  </p>
+                }
+              }
+
+              @if (!onlinePayment()) {
+                <div class="notice notice-info preview">
+                  <strong>Aperçu du paiement Mobile Money</strong>
+                  <p>
+                    Le paiement en ligne n’est pas encore activé : aucun montant ne sera débité.
+                    Votre choix est enregistré avec la commande et vous verrez les étapes du
+                    paiement, sans transaction réelle. Le règlement se fait au retrait.
+                  </p>
+                </div>
+              }
               @if (requiresTerms()) {
                 <label class="check terms">
                   <input
@@ -277,9 +625,15 @@ const FIELD_MAP: Record<string, string> = {
                     <dd class="num">{{ v.fees_xof | xof }}</dd>
                   </div>
                 }
+                @if (isDelivery() && selectedZone(); as z) {
+                  <div>
+                    <dt>Livraison ({{ z.name }})</dt>
+                    <dd class="num">{{ z.fee_xof | xof }}</dd>
+                  </div>
+                }
                 <div class="grand">
-                  <dt>Total à régler au retrait</dt>
-                  <dd class="num">{{ v.total_xof | xof }}</dd>
+                  <dt>{{ totalLabel() }}</dt>
+                  <dd class="num">{{ v.total_xof + deliveryFee() | xof }}</dd>
                 </div>
               </dl>
               <app-promo-code-box [readonly]="true" returnTo="/commande" />
@@ -321,6 +675,8 @@ const FIELD_MAP: Record<string, string> = {
             <button type="submit" class="btn btn-primary btn-block" [disabled]="!canSubmit()">
               @if (submitting()) {
                 <span class="spinner" aria-hidden="true"></span> Envoi de la commande…
+              } @else if (selectedMethod()?.kind === 'mobile_money') {
+                Commander et payer avec {{ selectedMethod()!.label }}
               } @else {
                 Confirmer la commande
               }
@@ -403,6 +759,208 @@ const FIELD_MAP: Record<string, string> = {
     .terms {
       margin-top: 1rem;
     }
+    .modes {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+      gap: 0.5rem;
+      margin: 0.75rem 0 1rem;
+    }
+    .mode {
+      position: relative;
+      display: flex;
+      gap: 0.75rem;
+      align-items: flex-start;
+      padding: 0.875rem 1rem;
+      border: 1.5px solid var(--line-strong);
+      border-radius: var(--r-md);
+    }
+    .mode.on {
+      border-color: var(--green);
+      background: var(--green-soft);
+      box-shadow: 0 0 0 1px var(--green);
+    }
+    .mode.off {
+      background: var(--surface);
+      color: var(--muted);
+      border-style: dashed;
+      cursor: not-allowed;
+      opacity: 0.75;
+    }
+    .mode-ico {
+      font-size: 1.375rem;
+      line-height: 1;
+    }
+    .mode.off .mode-ico {
+      filter: grayscale(1);
+    }
+    label.mode {
+      cursor: pointer;
+    }
+    .mode input,
+    .aff input,
+    .chip input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .mode:has(input:focus-visible),
+    .aff:has(input:focus-visible),
+    .chip:has(input:focus-visible) {
+      outline: 2px solid var(--green);
+      outline-offset: 2px;
+    }
+    .affiliations {
+      border: 0;
+      padding: 0;
+      margin: 1rem 0 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+      gap: 0.5rem;
+    }
+    .affiliations legend {
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+    }
+    .aff {
+      position: relative;
+      padding: 0.625rem 0.875rem;
+      border: 1.5px solid var(--line-strong);
+      border-radius: var(--r-md);
+      cursor: pointer;
+    }
+    .aff.on {
+      border-color: var(--green);
+      background: var(--green-soft);
+    }
+    .pickup.locked {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .grow {
+      flex: 1;
+    }
+    .fee {
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .saved {
+      display: flex;
+      gap: 0.375rem;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 0.75rem;
+    }
+    .saved .chip {
+      cursor: pointer;
+      font: inherit;
+      font-size: var(--fs-sm);
+      background: var(--white);
+      color: var(--ink);
+    }
+    .saved .chip.on {
+      border-color: var(--green);
+      background: var(--green-soft);
+      color: var(--green);
+      font-weight: 700;
+    }
+    .spots {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 0 0 0.75rem;
+    }
+    .chip {
+      position: relative;
+      padding: 0.375rem 0.875rem;
+      border: 1.5px solid var(--line-strong);
+      border-radius: 999px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .chip.on {
+      border-color: var(--green);
+      background: var(--green-soft);
+    }
+    .room {
+      max-width: 10rem;
+      text-transform: uppercase;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+    }
+    .soon {
+      position: absolute;
+      top: 0.5rem;
+      right: 0.5rem;
+      font-size: var(--fs-xs);
+      font-weight: 700;
+      padding: 0.125rem 0.5rem;
+      border-radius: 999px;
+      background: var(--line);
+      color: var(--ink);
+    }
+    .sub {
+      font-size: var(--fs-md);
+      margin: 0 0 0.5rem;
+    }
+    .methods {
+      border: 0;
+      padding: 0;
+      margin: 0.75rem 0 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+      gap: 0.5rem;
+    }
+    .method {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+      padding: 0.75rem 0.875rem;
+      border: 1.5px solid var(--line-strong);
+      border-radius: var(--r-md);
+      cursor: pointer;
+      background: var(--white);
+    }
+    .method.on {
+      border-color: var(--green);
+      background: var(--green-soft);
+      box-shadow: 0 0 0 1px var(--green);
+    }
+    .method input {
+      accent-color: var(--green);
+      width: 1.125rem;
+      height: 1.125rem;
+      flex: none;
+    }
+    .logo {
+      flex: none;
+      display: inline-grid;
+      place-items: center;
+      width: 2.5rem;
+      height: 2.5rem;
+      border-radius: 0.625rem;
+      font-weight: 800;
+      font-size: 0.8125rem;
+      letter-spacing: -0.02em;
+    }
+    .m-text {
+      display: grid;
+      line-height: 1.25;
+    }
+    .pay-phone {
+      margin-top: 1rem;
+      max-width: 22rem;
+    }
+    .pickup-pay {
+      margin-top: 1rem;
+    }
+    .warn {
+      color: #b45309;
+      font-weight: 600;
+      margin: 0.25rem 0 0;
+    }
+    .preview {
+      margin-top: 1rem;
+    }
     .error {
       color: var(--danger);
       font-weight: 600;
@@ -469,6 +1027,7 @@ export class CheckoutPage {
   private router = inject(Router);
   private fb = inject(FormBuilder);
   protected customer = inject(CustomerAuthService);
+  private toast = inject(ToastService);
   protected accountsEnabled = computed(() => this.config()?.features.customer_accounts === true);
 
   protected config = signal<AppConfig | null>(null);
@@ -482,10 +1041,84 @@ export class CheckoutPage {
     last_name: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(80)]],
     phone: ['', [Validators.required, Validators.pattern(PHONE)]],
     email: ['', [Validators.email, Validators.maxLength(254)]],
+    affiliation: ['' as CustomerAffiliation | ''],
+    fulfillment: ['click_and_collect' as 'click_and_collect' | 'delivery'],
     pickup_point_id: [null as number | null, Validators.required],
+    zone_id: [null as number | null],
+    spot: ['room' as 'room' | 'place'],
+    room_code: [''],
+    campus_place_id: [null as number | null],
+    city: [''],
+    district: [''],
+    landmark: [''],
+    address_line: [''],
+    instructions: ['', Validators.maxLength(500)],
     customer_note: ['', Validators.maxLength(500)],
     accept_terms: [false],
+    payment_method: [null as string | null, Validators.required],
+    /** Numéro Mobile Money : affiché dans l'aperçu du paiement, jamais conservé dans le navigateur. */
+    payment_phone: [''],
   });
+  protected affiliations = AFFILIATIONS;
+  private fulfillmentValue = signal<'click_and_collect' | 'delivery'>('click_and_collect');
+  private zoneValue = signal<number | null>(null);
+  private affiliationValue = signal<string>('');
+  protected isDelivery = computed(() => this.fulfillmentValue() === 'delivery');
+  protected zones = computed<DeliveryZone[]>(() => this.config()?.delivery_zones ?? []);
+  protected savedAddresses = signal<CustomerAddress[]>([]);
+  protected usedAddress = signal<number | null>(null);
+  protected deliveryOpen = computed(
+    () => this.config()?.features.delivery === true && this.zones().length > 0,
+  );
+  protected selectedZone = computed(() => this.zones().find((z) => z.id === this.zoneValue()));
+  protected deliveryFee = computed(() =>
+    this.isDelivery() ? (this.selectedZone()?.fee_xof ?? 0) : 0,
+  );
+  protected deliveryHint = computed(() => {
+    const kinds = new Set(this.zones().map((z) => z.kind ?? 'national'));
+    if (kinds.has('campus') && kinds.has('national'))
+      return 'Sur le campus jusqu’en chambre, ou en ville';
+    return kinds.has('campus') ? 'Sur le campus INP-HB, jusqu’en chambre' : 'À votre adresse';
+  });
+  protected zoneAllowed(z: DeliveryZone): boolean {
+    const allowed = z.restricted_to ?? [];
+    return !allowed.length || allowed.includes(this.affiliationValue());
+  }
+  protected delay(z: DeliveryZone): string {
+    if (z.max_days === 0) return 'Livré le jour même';
+    if (z.min_days === 0 && z.max_days === 1) return 'Livré aujourd’hui ou demain';
+    if (z.min_days === 0 || z.min_days === z.max_days)
+      return `Sous ${z.max_days} jour${z.max_days > 1 ? 's' : ''}`;
+    return `Sous ${z.min_days} à ${z.max_days} jours`;
+  }
+  private paymentMethodValue = signal<string | null>(null);
+  private paymentPhoneValue = signal('');
+  /** Moyens annoncés par le serveur (ordre et libellés), complétés par l'aspect visuel local. */
+  protected methods = computed<PaymentMethodInfo[]>(() => {
+    const server = this.config()?.payment?.methods;
+    if (!server?.length) return PAYMENT_METHODS;
+    return server
+      .map((s) => {
+        const local = paymentMethod(s.id);
+        return local ? { ...local, label: s.label } : undefined;
+      })
+      .filter((m): m is PaymentMethodInfo => !!m);
+  });
+  protected selectedMethod = computed(() =>
+    this.methods().find((m) => m.id === this.paymentMethodValue()),
+  );
+  protected onlinePayment = computed(() => this.config()?.payment?.enabled === true);
+  protected phoneWarning = computed(() => {
+    const m = this.selectedMethod();
+    return !!m && m.kind === 'mobile_money' && prefixMismatch(m, this.paymentPhoneValue());
+  });
+  protected totalLabel = computed(() =>
+    this.selectedMethod()?.kind === 'mobile_money'
+      ? 'Total à payer'
+      : this.isDelivery()
+        ? 'Total à régler à la livraison'
+        : 'Total à régler au retrait',
+  );
 
   private submitted = signal(false);
   protected requiresTerms = computed(() =>
@@ -506,7 +1139,7 @@ export class CheckoutPage {
       v.is_valid &&
       !!this.config() &&
       !this.config()!.maintenance_mode &&
-      this.config()!.pickup_points.length > 0
+      (this.isDelivery() ? this.deliveryOpen() : this.config()!.pickup_points.length > 0)
     );
   });
 
@@ -514,7 +1147,14 @@ export class CheckoutPage {
     this.cart.revalidate();
     this.loadConfig();
     // Client connecté : coordonnées préremplies (le client peut les modifier pour cette commande).
-    this.customer.restore().subscribe(() => this.prefillFromAccount());
+    this.customer.restore().subscribe(() => {
+      this.prefillFromAccount();
+      if (this.customer.customer())
+        this.customer.addresses().subscribe({
+          next: (list) => this.savedAddresses.set(list),
+          error: () => undefined, // facultatif : la saisie manuelle reste possible
+        });
+    });
     // Événement checkout_started, attribué par produit et par source QR.
     const seen = new Set<string>();
     for (const l of this.cart.lines()) {
@@ -531,6 +1171,39 @@ export class CheckoutPage {
         .subscribe();
     }
     this.form.valueChanges.subscribe(() => this.serverErrors.set({}));
+    this.form.controls.payment_phone.valueChanges.subscribe((v) => this.paymentPhoneValue.set(v));
+    const f = this.form.controls;
+    f.affiliation.valueChanges.subscribe((a) => {
+      this.affiliationValue.set(a);
+      const zone = this.selectedZone();
+      if (zone && !this.zoneAllowed(zone)) f.zone_id.setValue(null);
+    });
+    f.fulfillment.valueChanges.subscribe((m) => {
+      this.fulfillmentValue.set(m);
+      this.applyDeliveryValidators();
+      // Première bascule en livraison : l'adresse principale est proposée d'office.
+      const main = this.savedAddresses().find((a) => a.is_default);
+      if (m === 'delivery' && main && this.usedAddress() === null && !f.zone_id.value)
+        this.useAddress(main);
+    });
+    f.zone_id.valueChanges.subscribe((id) => {
+      this.zoneValue.set(id);
+      this.applyDeliveryValidators();
+    });
+    f.spot.valueChanges.subscribe(() => this.applyDeliveryValidators());
+    this.form.controls.payment_method.valueChanges.subscribe((id) => {
+      this.paymentMethodValue.set(id);
+      const phone = this.form.controls.payment_phone;
+      if (paymentMethod(id)?.kind === 'mobile_money') {
+        phone.setValidators([Validators.required, Validators.pattern(PHONE)]);
+        // Proposé par défaut : le téléphone de contact (modifiable).
+        if (!phone.value && this.form.controls.phone.valid)
+          phone.setValue(this.form.controls.phone.value);
+      } else {
+        phone.clearValidators();
+      }
+      phone.updateValueAndValidity({ emitEvent: false });
+    });
   }
 
   loadConfig(): void {
@@ -562,6 +1235,59 @@ export class CheckoutPage {
       });
   }
 
+  /** Champs obligatoires selon le mode : point de retrait, ou zone + chambre / lieu / repère. */
+  private applyDeliveryValidators(): void {
+    const f = this.form.controls;
+    const delivery = f.fulfillment.value === 'delivery';
+    const zone = this.selectedZone();
+    const campus = delivery && zone?.kind === 'campus';
+    const set = (c: AbstractControl, validators: ValidatorFn[]) => {
+      c.setValidators(validators);
+      c.updateValueAndValidity({ emitEvent: false });
+    };
+    set(f.pickup_point_id, delivery ? [] : [Validators.required]);
+    set(f.zone_id, delivery ? [Validators.required] : []);
+    set(f.affiliation, campus ? [Validators.required] : []);
+    set(
+      f.room_code,
+      campus && f.spot.value === 'room' ? [Validators.required, Validators.pattern(ROOM)] : [],
+    );
+    set(f.campus_place_id, campus && f.spot.value === 'place' ? [Validators.required] : []);
+    set(f.city, delivery && zone && !campus ? [Validators.required] : []);
+    set(f.landmark, delivery && zone && !campus ? [Validators.required] : []);
+  }
+
+  /** Remplit la livraison avec une adresse enregistrée (le client peut tout modifier ensuite). */
+  protected useAddress(a: CustomerAddress): void {
+    const f = this.form.controls;
+    const wanted = a.kind === 'campus' ? 'campus' : 'national';
+    const candidates = this.zones().filter(
+      (z) => (z.kind ?? 'national') === wanted && this.zoneAllowed(z),
+    );
+    const zone =
+      candidates.find((z) => z.id === a.zone) ??
+      (a.campus_place
+        ? candidates.find((z) => z.places?.some((p) => p.id === a.campus_place))
+        : undefined) ??
+      (candidates.length === 1 ? candidates[0] : undefined);
+    f.zone_id.setValue(zone?.id ?? null);
+    if (a.kind === 'campus') {
+      const place = a.campus_place && zone?.places?.some((p) => p.id === a.campus_place);
+      f.spot.setValue(a.room_code || !place ? 'room' : 'place');
+      f.room_code.setValue(a.room_code);
+      f.campus_place_id.setValue(place ? a.campus_place : null);
+    } else {
+      f.city.setValue(a.city);
+      f.district.setValue(a.district);
+      f.address_line.setValue(a.address_line);
+      f.landmark.setValue(a.landmark);
+    }
+    if (a.instructions) f.instructions.setValue(a.instructions);
+    this.usedAddress.set(a.id);
+    if (!zone)
+      this.toast.show('Adresse reprise : choisissez la zone de livraison correspondante.', 'info');
+  }
+
   /** Ne remplace jamais une saisie déjà faite. */
   private prefillFromAccount(): void {
     const c = this.customer.customer();
@@ -571,6 +1297,8 @@ export class CheckoutPage {
     if (!f.last_name.value) f.last_name.setValue(c.last_name);
     if (!f.phone.value) f.phone.setValue(c.phone.replace(/^\+225/, ''));
     if (!f.email.value) f.email.setValue(c.email);
+    if (!f.affiliation.value && c.affiliation) f.affiliation.setValue(c.affiliation);
+    if (!f.room_code.value && c.default_room_code) f.room_code.setValue(c.default_room_code);
     const points = this.config()?.pickup_points ?? [];
     if (
       !f.pickup_point_id.value &&
@@ -621,9 +1349,12 @@ export class CheckoutPage {
         last_name: v.last_name.trim(),
         phone: v.phone.trim(),
         ...(v.email.trim() ? { email: v.email.trim() } : {}),
+        ...(v.affiliation ? { affiliation: v.affiliation } : {}),
       },
-      fulfillment_method: 'click_and_collect',
-      pickup_point_id: v.pickup_point_id!,
+      fulfillment_method: v.fulfillment,
+      ...(v.fulfillment === 'delivery'
+        ? { delivery: this.deliveryPayload() }
+        : { pickup_point_id: v.pickup_point_id! }),
       // Aucun prix n'est envoyé : le serveur calcule le total depuis la base (R01).
       items: this.cart.lines().map((l) => ({
         variant_id: l.variant_id,
@@ -631,6 +1362,7 @@ export class CheckoutPage {
         ...(l.source_qr_code ? { source_qr_code: l.source_qr_code } : {}),
       })),
       customer_note: v.customer_note.trim(),
+      payment_method: v.payment_method!,
       // Seul un code accepté par la dernière validation est transmis ; le serveur le revérifie.
       ...(this.cart.appliedPromoCode() ? { promo_code: this.cart.appliedPromoCode()! } : {}),
       ...(this.requiresTerms() ? { accept_terms: v.accept_terms } : {}),
@@ -656,6 +1388,29 @@ export class CheckoutPage {
     });
   }
 
+  private deliveryPayload(): NonNullable<OrderCreatePayload['delivery']> {
+    const v = this.form.getRawValue();
+    const zone = this.selectedZone()!;
+    const instructions = v.instructions.trim();
+    if (zone.kind === 'campus') {
+      return {
+        zone_id: zone.id,
+        ...(v.spot === 'room'
+          ? { room_code: v.room_code.replace(/\s+/g, '').toUpperCase() }
+          : { campus_place_id: v.campus_place_id! }),
+        ...(instructions ? { instructions } : {}),
+      };
+    }
+    return {
+      zone_id: zone.id,
+      city: v.city.trim(),
+      district: v.district.trim(),
+      landmark: v.landmark.trim(),
+      address_line: v.address_line.trim(),
+      ...(instructions ? { instructions } : {}),
+    };
+  }
+
   private onCreated(order: OrderConfirmation): void {
     // On conserve la confirmation le temps de l'onglet, sans téléphone ni e-mail.
     const {
@@ -665,6 +1420,8 @@ export class CheckoutPage {
       payment_status,
       payment_status_label,
       payment_message,
+      payment_method,
+      payment_method_label,
       pickup_point,
       pickup_code,
       pickup_qr_payload,
@@ -687,6 +1444,8 @@ export class CheckoutPage {
         payment_status,
         payment_status_label,
         payment_message,
+        payment_method,
+        payment_method_label,
         pickup_point,
         pickup_code,
         pickup_qr_payload,
@@ -704,6 +1463,14 @@ export class CheckoutPage {
     );
     writeString(IDEMPOTENCY_KEY, '', 'session');
     this.cart.clear();
+    if (paymentMethod(payment_method)?.kind === 'mobile_money') {
+      // Étape de paiement ; le numéro ne passe que par l'état de navigation (ni URL ni stockage).
+      this.router.navigate(['/commande/paiement', public_reference], {
+        replaceUrl: true,
+        state: { paymentPhone: formatNational(this.form.controls.payment_phone.value) },
+      });
+      return;
+    }
     this.router.navigate(['/commande/confirmation', public_reference], { replaceUrl: true });
   }
 }

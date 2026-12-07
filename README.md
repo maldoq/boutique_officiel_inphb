@@ -19,7 +19,12 @@ npm ci
 npm start                      # http://localhost:4200 — API attendue sur http://localhost:8000/api/v1
 npm run build                  # build de production → dist/boutique-web
 npm test                       # tests unitaires Vitest
+npm run start:demo             # démonstration sans serveur (données fictives dans le navigateur)
+npm run build:demo             # build de démonstration (présentation COPIL) — jamais en production
 ```
+
+`npm start` et `npm run build` utilisent l’**API Django réelle** (`demoData: false`). Le mode
+démonstration est isolé dans `environment.demo.ts` : il ne peut plus partir en production par oubli.
 
 L’URL de l’API se règle dans `src/environments/` :
 
@@ -32,7 +37,8 @@ L’URL de l’API se règle dans `src/environments/` :
 « liens publiés prochainement » au lieu d’un faux bouton.
 
 Côté Django : `CORS_ALLOWED_ORIGINS` doit inclure l’origine du site, avec les en-têtes
-`idempotency-key, x-visitor-id, x-client-platform` autorisés et `X-Visitor-Id` exposé (spec C.4).
+`idempotency-key, x-visitor-id, x-client-platform` autorisés, et `X-Visitor-Id` et
+`Content-Disposition` (nom des fichiers CSV) exposés — réglage par défaut du backend.
 
 ## API simulée (développement uniquement)
 
@@ -106,7 +112,7 @@ tools/e2e/           Recette navigateur Playwright (Python)
 
 ## Tests
 
-`npm test` — 20 tests Vitest : normalisation des erreurs, panier (plafonds, fusion par source QR,
+`npm test` — 42 tests Vitest (dont exports CSV : nom de fichier, erreur relue depuis le Blob) : normalisation des erreurs, panier (plafonds, fusion par source QR,
 validation obsolète annulée, aucun prix envoyé), attribution QR, en-têtes, Bearer admin,
 renouvellement sur 401, absence de renouvellement sur 403.
 
@@ -126,23 +132,25 @@ côté public. **Ces tests restent à rejouer contre le vrai backend Django.**
 
 | Sujet | Prompt | Retenu | Raison |
 | --- | --- | --- | --- |
-| Authentification avant commande | Obligatoire | **Achat invité** | Décision D04 et absence des routes `/auth/*` client au MVP (Phase 2). Arbitrage validé. |
-| Compte, historique, paramètres (`/compte`, `/commandes`, `/parametres`, `/connexion`…) | À développer | Non livrés | Dépendent de `/me/*` (Phase 2). Le suivi passe par `/suivi`. |
+| Authentification avant commande | Obligatoire | **Achat invité ou compte, au choix** | Décision D04. Compte facultatif (`requireAccountForCheckout: false`) ; une commande passée connecté est rattachée au compte. |
+| Compte, historique, paramètres (`/compte`, `/commandes`, `/connexion`…) | À développer | Livrés, branchés sur l’API Django | Inscription, connexion, mot de passe oublié, profil, mes commandes, historique, export et suppression du compte. Les invités gardent `/suivi`. |
 | Route produit | `/produit/:slug` | `/produits/:slug` (+ redirection) | `redirect_path` et `canonical_path` du serveur. |
 | Vert | `#06743A` | `#06743A` | Le planning cite `#067138` ; le prompt prévaut. |
 | Filtre par box dans le catalogue public | Demandé | Absent | Non exposé par `GET /products/`. Disponible dans l’admin (traçabilité). |
 | QR sur la fiche publique | Si disponible | Provenance seule | L’API publique n’expose pas l’image QR ; aucun QR n’est généré côté client. |
 | Images QR admin | — | Téléchargées en Blob | Routes protégées par JWT, `<img src>` ne transmet pas le jeton. |
-| Exports CSV/Excel, comparaison de périodes, gestion des utilisateurs | — | Mentionnés « phase 2 » | Hors MVP (NEXT-02, NEXT-06, NEXT-07). Comptes et rôles via Django Admin. |
+| Exports CSV | — | Livrés (commandes, boxes, produits, mouvements de stock) | Boutons dans « Commandes » et le tableau de bord, visibles avec `analytics.export`. Indisponibles en mode démonstration. |
+| Comparaison de périodes, gestion des utilisateurs | — | Mentionnés « phase 2 » | Hors MVP (NEXT-06, NEXT-07). Comptes et rôles via Django Admin. |
 | Panier persistant | Selon projet | localStorage, identifiants seulement | Pas de panier serveur dans le contrat. |
 
 ## Points à confirmer avec l’équipe API
 
+Commandes admin, tableau de bord, performance des boxes et exports sont désormais implémentés côté
+Django avec le format attendu ici (voir le README du backend).
+
 La spécification ne détaille pas toutes les réponses admin. Les champs suivants sont lus de façon
 tolérante (absence affichée « — », jamais remplacée par 0) et doivent être confirmés par P3/P4 :
-forme de `GET /admin/dashboard/summary/` (noms des champs), listes admin (produit avec `variants`
-et `total_stock`, commande avec `items[].source`, `status_history`, `meta.status_counts`),
-`GET /admin/qr-codes/{id}/history/`, `GET /admin/stock/alerts/`, et l’ordre des lignes dans la
+liste admin des produits (`variants` et `total_stock`), `GET /admin/qr-codes/{id}/history/`, `GET /admin/stock/alerts/`, et l’ordre des lignes dans la
 réponse de `/cart/validate/` (supposé identique à la requête).
 
 ## Limites connues
@@ -151,4 +159,10 @@ réponse de `/cart/validate/` (supposé identique à la requête).
 - Textes légaux non fournis : pages avec emplacement « en cours de validation » (D12).
 - Pas d’affichage du QR de retrait (`pickup_qr_payload`) : le code texte suffit au comptoir.
 - Paiement Mobile Money non connecté (D05) ; livraison non proposée (D09).
-- Non testé contre le backend réel ni sur Safari/iOS.
+- Recette manuelle contre le backend Django réel (17/11/2026) : QR → fiche → panier → commande,
+  connexion admin, statuts, retrait au comptoir (bon et mauvais code), annulation avec remise en
+  stock, tableau de bord, performance des boxes et 4 exports CSV. Non testé sur Safari/iOS.
+- Comptes clients testés contre Django (17/11/2026) : inscription, commande rattachée, mes commandes,
+  historique, reconnexion après rechargement, déconnexion/connexion, export, suppression refusée puis acceptée.
+- Les modules « Clients » et « Codes promo » (Phase 2) sont masqués tant que le serveur annonce
+  `customer_accounts` / `promo_codes` à false.

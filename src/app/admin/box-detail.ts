@@ -8,6 +8,7 @@ import { AdminBox, AdminProduct, AdminQrCode, QrHistoryEntry } from '../core/mod
 import { ConfirmService } from '../shared/ui/confirm';
 import { FrDatePipe } from '../shared/ui/format';
 import { StateView } from '../shared/ui/state-view';
+import { Thumb } from '../shared/ui/thumb';
 import { ToastService } from '../shared/ui/toast';
 
 const HISTORY_LABELS: Record<string, string> = {
@@ -20,7 +21,7 @@ const HISTORY_LABELS: Record<string, string> = {
 
 @Component({
   selector: 'app-admin-box-detail',
-  imports: [RouterLink, ReactiveFormsModule, FormsModule, StateView, FrDatePipe],
+  imports: [RouterLink, ReactiveFormsModule, FormsModule, StateView, FrDatePipe, Thumb],
   template: `
     <p class="small"><a routerLink="/admin/boxes">← Boxes & QR</a></p>
     <app-state [loading]="loading()" [error]="error()" (retry)="load()">
@@ -65,7 +66,14 @@ const HISTORY_LABELS: Record<string, string> = {
                     @for (q of qrs(); track q.id) {
                       <tr [class.inactive]="!q.is_active">
                         <td>
-                          <strong>{{ q.product.name }}</strong>
+                          <span class="prod">
+                            <app-thumb
+                              [src]="q.product.thumbnail_url"
+                              [alt]="q.product.name"
+                              [size]="44"
+                            />
+                            <strong>{{ q.product.name }}</strong>
+                          </span>
                         </td>
                         <td class="num">{{ q.code }}</td>
                         <td class="url">
@@ -296,6 +304,11 @@ const HISTORY_LABELS: Record<string, string> = {
     </dialog>
   `,
   styles: `
+    .prod {
+      display: flex;
+      gap: 0.625rem;
+      align-items: center;
+    }
     .head {
       margin-bottom: 1rem;
     }
@@ -517,12 +530,10 @@ export class BoxDetailPage {
       ))
     )
       return;
-    this.api
-      .qrAction(q.id, 'deactivate')
-      .subscribe({
-        next: (u) => (this.replace(u), this.toast.show('QR désactivé.')),
-        error: (e: ApiError) => this.toast.show(e.message, 'error'),
-      });
+    this.api.qrAction(q.id, 'deactivate').subscribe({
+      next: (u) => (this.replace(u), this.toast.show('QR désactivé.')),
+      error: (e: ApiError) => this.toast.show(e.message, 'error'),
+    });
   }
 
   protected activate(q: AdminQrCode): void {
@@ -628,12 +639,10 @@ export class BoxDetailPage {
     this.history.set([]);
     this.historyError.set(null);
     this.histDlg()?.nativeElement.showModal();
-    this.api
-      .qrHistory(q.id)
-      .subscribe({
-        next: (h) => this.history.set(h),
-        error: (e: ApiError) => this.historyError.set(e),
-      });
+    this.api.qrHistory(q.id).subscribe({
+      next: (h) => this.history.set(h),
+      error: (e: ApiError) => this.historyError.set(e),
+    });
   }
 
   protected historyLabel(action: string): string {

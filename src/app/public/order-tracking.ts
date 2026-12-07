@@ -168,7 +168,11 @@ export class OrderLookupPage {
           <app-order-view [order]="o" [showCodeHint]="true" />
         }
         <p class="more">
-          <a routerLink="/suivi">Afficher le code de retrait avec mon numéro de téléphone</a>
+          <a routerLink="/suivi">{{
+            order()?.fulfillment_method === 'delivery'
+              ? 'Afficher l’adresse et le contact du livreur avec mon numéro de téléphone'
+              : 'Afficher le code de retrait avec mon numéro de téléphone'
+          }}</a>
         </p>
       </app-state>
     </div>

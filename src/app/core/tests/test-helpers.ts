@@ -20,7 +20,9 @@ export function setup(): void {
   TestBed.configureTestingModule({
     providers: [
       provideRouter([{ path: '**', component: Blank }]),
-      provideHttpClient(withInterceptors([clientHeadersInterceptor, adminAuthInterceptor, customerAuthInterceptor])),
+      provideHttpClient(
+        withInterceptors([clientHeadersInterceptor, adminAuthInterceptor, customerAuthInterceptor]),
+      ),
       provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: BASE },
     ],

@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Params, Router, RouterLink } from '@angular/router';
 import { BehaviorSubject, catchError, combineLatest, of, switchMap, tap } from 'rxjs';
-import { AdminApiService } from '../core/admin/admin-api.service';
+import { AdminApiService, saveFile } from '../core/admin/admin-api.service';
 import { AdminAuthService } from '../core/admin/admin-auth';
 import { ApiError } from '../core/api/api-error';
 import { AdminOrder, AdminOrderList } from '../core/models/admin.models';
@@ -10,6 +10,8 @@ import { OrderStatus } from '../core/models/api.models';
 import { FrDatePipe, XofPipe } from '../shared/ui/format';
 import { OrderStatusBadge, PaymentStatusBadge } from '../shared/ui/order-badges';
 import { StateView } from '../shared/ui/state-view';
+import { ThumbStrip } from '../shared/ui/thumb';
+import { ToastService } from '../shared/ui/toast';
 
 const STATUS_TABS: { value: OrderStatus | ''; label: string }[] = [
   { value: '', label: 'Toutes' },
@@ -28,7 +30,15 @@ export function customerName(o: AdminOrder): string {
 
 @Component({
   selector: 'app-admin-orders',
-  imports: [RouterLink, XofPipe, FrDatePipe, StateView, OrderStatusBadge, PaymentStatusBadge],
+  imports: [
+    RouterLink,
+    XofPipe,
+    FrDatePipe,
+    StateView,
+    OrderStatusBadge,
+    PaymentStatusBadge,
+    ThumbStrip,
+  ],
   template: `
     <div class="row-between head">
       <h1 class="h1">Commandes & Click & Collect</h1>
@@ -120,6 +130,17 @@ export function customerName(o: AdminOrder): string {
         </select>
       </div>
       <button class="btn btn-secondary btn-sm" type="submit">Filtrer</button>
+      @if (canExport()) {
+        <button
+          class="btn btn-sm"
+          type="button"
+          [disabled]="exporting()"
+          (click)="exportCsv()"
+          title="Commandes correspondant aux filtres, au format CSV (Excel)"
+        >
+          {{ exporting() ? 'Export en cours…' : 'Exporter (CSV)' }}
+        </button>
+      }
     </form>
 
     <app-state
@@ -134,6 +155,7 @@ export function customerName(o: AdminOrder): string {
           <thead>
             <tr>
               <th>Référence</th>
+              <th>Articles</th>
               <th>Date</th>
               <th>Client</th>
               <th>Retrait</th>
@@ -150,6 +172,12 @@ export function customerName(o: AdminOrder): string {
                   <a [routerLink]="['/admin/orders', o.id]" class="num"
                     ><strong>{{ o.public_reference }}</strong></a
                   >
+                </td>
+                <td>
+                  <a [routerLink]="['/admin/orders', o.id]" class="thumbs" tabindex="-1">
+                    <app-thumb-strip [items]="o.items_preview" [max]="3" [size]="40" />
+                  </a>
+                  <span class="small muted">{{ o.items_count }} unité(s)</span>
                 </td>
                 <td class="nowrap">{{ o.created_at | frDate }}</td>
                 <td>{{ name(o) }}</td>
@@ -184,12 +212,16 @@ export function customerName(o: AdminOrder): string {
           </button>
         </nav>
       }
-      <p class="small muted">Les exports CSV/Excel des commandes sont prévus en phase 2.</p>
     </app-state>
   `,
   styles: `
     .head {
       margin-bottom: 1rem;
+    }
+    .thumbs {
+      display: block;
+      min-width: 9.5rem;
+      text-decoration: none;
     }
     .h1 {
       font-size: var(--fs-2xl);
@@ -282,6 +314,12 @@ export class OrdersPage {
   protected lookupError = signal<ApiError | null>(null);
   private reload$ = new BehaviorSubject<void>(undefined);
   protected name = customerName;
+  private toast = inject(ToastService);
+  protected exporting = signal(false);
+  /** Les commandes contiennent des données personnelles : lecture des commandes ET droit d'export. */
+  protected canExport = computed(
+    () => this.auth.can('orders.view') && this.auth.can('analytics.export'),
+  );
 
   constructor() {
     combineLatest([this.route.queryParams, this.reload$])
@@ -316,6 +354,22 @@ export class OrdersPage {
 
   protected reload(): void {
     this.reload$.next();
+  }
+
+  /** Exporte toutes les commandes des filtres actifs (sans pagination). */
+  protected exportCsv(): void {
+    const { page: _page, ...filters } = this.params();
+    this.exporting.set(true);
+    this.api.exportCsv('orders', filters).subscribe({
+      next: (file) => {
+        this.exporting.set(false);
+        saveFile(file);
+      },
+      error: (e: ApiError) => {
+        this.exporting.set(false);
+        this.toast.show(e.message, 'error', 6000);
+      },
+    });
   }
 
   protected lookup(raw: string): void {

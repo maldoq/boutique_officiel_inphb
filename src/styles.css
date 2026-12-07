@@ -591,3 +591,95 @@ dialog.modal[open] {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------- Administration : rendu plus calme (moins de gras, moins de cadres) ----------
+ * Appliqué à tout ce qui est sous .admin-ui (gabarit de l'administration et espace livreur).
+ * Sélecteurs « .admin-ui main … » : plus spécifiques que les styles des composants. */
+.admin-ui main h1,
+.admin-ui main .h1 {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+.admin-ui main h2,
+.admin-ui main .h2 {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.admin-ui main h3,
+.admin-ui main .h3 {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.admin-ui main .btn {
+  font-weight: 600;
+  border-width: 1px;
+  min-height: 40px;
+}
+.admin-ui main .btn-sm {
+  min-height: 34px;
+}
+.admin-ui main .input,
+.admin-ui main .select,
+.admin-ui main .textarea {
+  border-width: 1px;
+  min-height: 40px;
+}
+.admin-ui main .panel {
+  border-radius: var(--r-lg);
+  border-color: #e6ebe8;
+}
+.admin-ui main .table-wrap {
+  border-radius: var(--r-lg);
+  border-color: #e6ebe8;
+}
+.admin-ui main .table th {
+  background: var(--white);
+  font-weight: 600;
+  font-size: var(--fs-xs);
+  color: #7b8a82;
+  text-transform: none;
+  border-bottom-color: #e6ebe8;
+}
+.admin-ui main .table td {
+  border-bottom-color: #eff3f0;
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+.admin-ui main .table strong {
+  font-weight: 600;
+}
+.admin-ui main .badge {
+  font-weight: 600;
+}
+.admin-ui main .notice {
+  border-radius: var(--r-md);
+}
+.admin-ui main .num,
+.admin-ui main .price {
+  font-weight: 600;
+}
+.admin-ui main .tabs {
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.admin-ui main .tabs button {
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  border-bottom-width: 2px;
+}
+.admin-ui main .table a {
+  text-decoration: none;
+  font-weight: 600;
+}
+.admin-ui main .table a:hover {
+  text-decoration: underline;
+}
+.admin-ui main .table td:first-child a {
+  white-space: nowrap;
+}
+.admin-ui main label,
+.admin-ui main .field > label {
+  font-weight: 600;
+  font-size: var(--fs-sm);
+}

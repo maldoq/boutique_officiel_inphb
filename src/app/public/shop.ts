@@ -10,10 +10,11 @@ import {
   ProductQuery,
   ProductSummary,
 } from '../core/models/api.models';
-import { CatalogService } from '../core/services/public-api.service';
+import { AppConfigService, CatalogService } from '../core/services/public-api.service';
 import { formatXof } from '../shared/ui/format';
 import { ProductCard } from '../shared/ui/product-card';
 import { StateView } from '../shared/ui/state-view';
+import { Stars } from '../shared/ui/stars';
 
 const PAGE_SIZE = 24;
 
@@ -23,7 +24,11 @@ const SORTS: { value: NonNullable<ProductQuery['ordering']> | ''; label: string 
   { value: '-price', label: 'Prix décroissant' },
   { value: 'name', label: 'Nom (A → Z)' },
   { value: '-created_at', label: 'Derniers ajouts' },
+  { value: '-rating', label: 'Mieux notés' },
 ];
+
+/** Filtre par avis : note moyenne minimale des avis publiés. */
+const RATINGS = [4, 3, 2] as const;
 
 const AVAILABILITIES: { value: Availability; label: string }[] = [
   { value: 'in_stock', label: 'En stock' },
@@ -37,6 +42,7 @@ interface Filters {
   minPrice: number | null;
   maxPrice: number | null;
   availability: Availability | '';
+  minRating: number | null;
   ordering: ProductQuery['ordering'] | '';
   page: number;
   view: 'grille' | 'liste';
@@ -54,6 +60,7 @@ function readFilters(p: Params): Filters {
     minPrice: num(p['prix_min']),
     maxPrice: num(p['prix_max']),
     availability: AVAILABILITIES.some((a) => a.value === p['dispo']) ? p['dispo'] : '',
+    minRating: RATINGS.some((r) => String(r) === p['note']) ? Number(p['note']) : null,
     ordering: SORTS.some((s) => s.value === p['tri']) ? p['tri'] : '',
     page: Math.max(1, num(p['page']) ?? 1),
     view: p['vue'] === 'liste' ? 'liste' : 'grille',
@@ -69,7 +76,7 @@ function flattenCategories(cats: Category[], depth = 0): { cat: Category; depth:
 
 @Component({
   selector: 'app-shop',
-  imports: [ProductCard, StateView],
+  imports: [ProductCard, StateView, Stars],
   template: `
     <div class="container page">
       <div class="top">
@@ -103,7 +110,7 @@ function flattenCategories(cats: Category[], depth = 0): { cat: Category; depth:
             [value]="f().ordering"
             (change)="set({ tri: $any($event.target).value || null })"
           >
-            @for (s of sorts; track s.value) {
+            @for (s of sorts(); track s.value) {
               <option [value]="s.value">{{ s.label }}</option>
             }
           </select>
@@ -207,6 +214,33 @@ function flattenCategories(cats: Category[], depth = 0): { cat: Category; depth:
               >
             }
           </fieldset>
+
+          @if (reviewsOn()) {
+            <fieldset class="field">
+              <legend class="field-label">Avis clients</legend>
+              <label class="check"
+                ><input
+                  type="radio"
+                  name="note"
+                  [checked]="f().minRating === null"
+                  (change)="set({ note: null })"
+                />
+                Toutes les notes</label
+              >
+              @for (r of ratings; track r) {
+                <label class="check rating"
+                  ><input
+                    type="radio"
+                    name="note"
+                    [checked]="f().minRating === r"
+                    (change)="set({ note: r })"
+                  />
+                  <app-stars [value]="r" [size]="15" />
+                  <span>{{ r }} et plus</span></label
+                >
+              }
+            </fieldset>
+          }
 
           <form class="field" (submit)="$event.preventDefault(); applyPrice(min.value, max.value)">
             <span class="field-label">Prix (F CFA)</span>
@@ -390,6 +424,12 @@ function flattenCategories(cats: Category[], depth = 0): { cat: Category; depth:
     legend {
       margin-bottom: 0.375rem;
     }
+    .check.rating {
+      align-items: center;
+    }
+    .check.rating input {
+      margin-top: 0;
+    }
     .price-row {
       display: grid;
       grid-template-columns: 1fr auto 1fr;
@@ -452,7 +492,12 @@ export class ShopPage {
   private router = inject(Router);
   private catalog = inject(CatalogService);
 
-  protected sorts = SORTS;
+  private config = inject(AppConfigService);
+  protected reviewsOn = computed(() => this.config.current()?.features.reviews === true);
+  protected sorts = computed(() =>
+    this.reviewsOn() ? SORTS : SORTS.filter((s) => s.value !== '-rating'),
+  );
+  protected readonly ratings = RATINGS;
   protected availabilities = AVAILABILITIES;
   protected filtersOpen = signal(false);
   protected loading = signal(true);
@@ -490,6 +535,8 @@ export class ShopPage {
         label: AVAILABILITIES.find((a) => a.value === f.availability)!.label,
         clear: { dispo: null },
       });
+    if (f.minRating !== null)
+      chips.push({ key: 'note', label: `${f.minRating}★ et plus`, clear: { note: null } });
     if (f.minPrice !== null)
       chips.push({ key: 'min', label: `Dès ${formatXof(f.minPrice)}`, clear: { prix_min: null } });
     if (f.maxPrice !== null)
@@ -519,6 +566,7 @@ export class ShopPage {
               min_price: f.minPrice ?? undefined,
               max_price: f.maxPrice ?? undefined,
               availability: f.availability || undefined,
+              min_rating: f.minRating ?? undefined,
               ordering: f.ordering || undefined,
               page: f.page,
               page_size: PAGE_SIZE,

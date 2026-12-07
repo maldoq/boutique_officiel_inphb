@@ -31,9 +31,29 @@ import { readString, removeKey, writeString } from '../util/storage';
  * /app/config/ renvoie features.customer_accounts = false.
  */
 
+/** Lien avec l'INP-HB : étudiant(e) et personnel ont accès à la livraison sur le campus (chambre). */
+export type CustomerAffiliation = 'student' | 'staff' | 'external';
+export const AFFILIATIONS: { id: CustomerAffiliation; label: string; hint: string }[] = [
+  { id: 'student', label: 'Étudiant(e) INP-HB', hint: 'Livraison possible en chambre' },
+  { id: 'staff', label: 'Personnel INP-HB', hint: 'Livraison possible au bureau ou en résidence' },
+  {
+    id: 'external',
+    label: 'Externe à l’INP-HB',
+    hint: 'Retrait en boutique ou livraison hors campus',
+  },
+];
+
+export type Civility = 'mme' | 'm';
+export const CIVILITIES: { id: Civility; label: string }[] = [
+  { id: 'mme', label: 'Madame' },
+  { id: 'm', label: 'Monsieur' },
+];
+
 export interface Customer {
   id: number;
   email: string;
+  civility?: Civility | '';
+  civility_label?: string;
   first_name: string;
   last_name: string;
   phone: string;
@@ -41,6 +61,10 @@ export interface Customer {
   marketing_consent: boolean;
   marketing_consent_at: string | null;
   notification_preferences: { email: boolean; sms: boolean; whatsapp: boolean };
+  affiliation?: CustomerAffiliation;
+  affiliation_label?: string;
+  student_number?: string;
+  default_room_code?: string;
   date_joined?: string;
 }
 
@@ -51,24 +75,73 @@ export interface CustomerAuthResponse {
   customer: Customer;
 }
 
+export type AddressKind = 'campus' | 'city';
+
+/** Adresse enregistrée (GET /me/addresses/), réutilisable à la commande. */
+export interface CustomerAddress {
+  id: number;
+  label: string;
+  kind: AddressKind;
+  kind_label: string;
+  zone: number | null;
+  zone_name: string;
+  recipient_name: string;
+  recipient_phone: string;
+  room_code: string;
+  campus_place: number | null;
+  campus_place_name: string;
+  city: string;
+  district: string;
+  address_line: string;
+  landmark: string;
+  instructions: string;
+  is_default: boolean;
+  summary: string;
+}
+
+export interface AddressInput {
+  label: string;
+  kind: AddressKind;
+  zone?: number | null;
+  recipient_name?: string;
+  recipient_phone?: string;
+  room_code?: string;
+  campus_place?: number | null;
+  city?: string;
+  district?: string;
+  address_line?: string;
+  landmark?: string;
+  instructions?: string;
+  is_default?: boolean;
+}
+
 export interface RegisterPayload {
   email: string;
   password: string;
+  civility: Civility;
   first_name: string;
   last_name: string;
   phone: string;
   marketing_consent: boolean;
+  affiliation?: CustomerAffiliation;
+  student_number?: string;
+  default_room_code?: string;
+  addresses?: AddressInput[];
 }
 
 export type CustomerUpdate = Partial<
   Pick<
     Customer,
+    | 'civility'
     | 'first_name'
     | 'last_name'
     | 'phone'
     | 'default_pickup_point'
     | 'marketing_consent'
     | 'notification_preferences'
+    | 'affiliation'
+    | 'student_number'
+    | 'default_room_code'
   >
 >;
 
@@ -80,8 +153,20 @@ export interface CustomerOrderSummary {
   payment_status_label: string;
   total_xof: number;
   items_count: number;
+  /** Articles commandés, avec leur photo. */
+  items?: CustomerOrderItem[];
+  fulfillment_method?: 'click_and_collect' | 'delivery';
   pickup_point: { id: number; name: string } | null;
   created_at: string;
+}
+
+export interface CustomerOrderItem {
+  product_name: string;
+  product_slug: string | null;
+  variant_id: number;
+  variant_label: string;
+  quantity: number;
+  image_url: string | null;
 }
 
 /** Historique de consommation (GET /me/purchase-history/) — format proposé, à confirmer. */
@@ -273,6 +358,30 @@ export class CustomerAuthService {
   order(reference: string): Observable<OrderConfirmation> {
     return this.http
       .get<OrderConfirmation>(`${this.base}/me/orders/${encodeURIComponent(reference)}/`)
+      .pipe(catchError((e) => throwError(() => toApiError(e))));
+  }
+
+  addresses(): Observable<CustomerAddress[]> {
+    return this.http
+      .get<CustomerAddress[]>(`${this.base}/me/addresses/`)
+      .pipe(catchError((e) => throwError(() => toApiError(e))));
+  }
+
+  addAddress(body: AddressInput): Observable<CustomerAddress> {
+    return this.http
+      .post<CustomerAddress>(`${this.base}/me/addresses/`, body)
+      .pipe(catchError((e) => throwError(() => toApiError(e))));
+  }
+
+  updateAddress(id: number, body: Partial<AddressInput>): Observable<CustomerAddress> {
+    return this.http
+      .patch<CustomerAddress>(`${this.base}/me/addresses/${id}/`, body)
+      .pipe(catchError((e) => throwError(() => toApiError(e))));
+  }
+
+  deleteAddress(id: number): Observable<void> {
+    return this.http
+      .delete<void>(`${this.base}/me/addresses/${id}/`)
       .pipe(catchError((e) => throwError(() => toApiError(e))));
   }
 

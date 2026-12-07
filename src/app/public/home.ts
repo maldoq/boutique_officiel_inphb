@@ -330,13 +330,16 @@ const STEPS = [
         <div>
           <h2 id="app-title">L’application mobile Boutique INP-HB</h2>
           <p>
-            Le même catalogue, pensé pour le pouce : un scan ouvre la fiche du produit dans
-            l’application si elle est installée, sinon sur ce site.
+            Toute la boutique dans votre poche : scannez une vitrine, commandez, puis suivez
+            votre commande jusqu’à votre chambre ou au point de retrait.
           </p>
           <ul class="perks">
-            <li>Ouverture directe des fiches depuis les QR codes des vitrines</li>
-            <li>Panier conservé sur votre téléphone</li>
-            <li>Référence et code de retrait toujours à portée de main</li>
+            <li>Scanner intégré : le QR d’une vitrine ouvre aussitôt la fiche du produit</li>
+            <li>Retrait en boutique ou livraison sur le campus, à Yamoussoukro, Abidjan et à l’intérieur</li>
+            <li>Paiement Wave, Orange Money, MTN ou Moov Money</li>
+            <li>Suivi étape par étape, code de retrait en QR, appel du livreur</li>
+            <li>Compte client : historique, fidélité, avantages et gestion de vos données</li>
+            <li>Espace livreur pour prendre et livrer les commandes de sa zone</li>
           </ul>
           @if (mobileAppUrl) {
             <a [href]="mobileAppUrl" class="btn btn-accent" rel="noopener"
@@ -353,11 +356,26 @@ const STEPS = [
         <div class="phone" aria-hidden="true">
           <div class="screen">
             <div class="p-bar"></div>
-            <div class="p-img"></div>
-            <div class="p-line w70"></div>
-            <div class="p-line w40 green"></div>
-            <div class="p-chips"><span></span><span class="on"></span><span></span></div>
-            <div class="p-btn">Ajouter au panier</div>
+            <div class="p-head">
+              <span class="p-check">✓</span>
+              <strong>Commande enregistrée</strong>
+              <small>CMD-7GNF…</small>
+            </div>
+            <div class="p-badges">
+              <span class="b-warn">En préparation</span>
+              <span class="b-pay"><i>OM</i>Orange Money</span>
+            </div>
+            <ol class="p-steps">
+              <li class="done">Commande enregistrée</li>
+              <li class="done">En préparation</li>
+              <li class="now">En livraison · Chambre G72</li>
+              <li>Livrée</li>
+            </ol>
+            <div class="p-code">
+              <small>Code à donner au livreur</small>
+              <b>4 8 2 7</b>
+            </div>
+            <div class="p-nav"><span></span><span></span><span class="on"></span><span></span><span></span></div>
           </div>
         </div>
       </div>
@@ -837,48 +855,135 @@ const STEPS = [
       background: var(--line);
       justify-self: center;
     }
-    .p-img {
-      aspect-ratio: 1;
-      border-radius: 14px;
+    .screen {
+      font-size: 11px;
+      color: var(--ink);
+    }
+    .p-head {
+      display: grid;
+      justify-items: center;
+      gap: 2px;
+      text-align: center;
+    }
+    .p-check {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: var(--green);
+      color: var(--white);
+      font-weight: 800;
+      margin-bottom: 2px;
+    }
+    .p-head strong {
+      font-size: 13px;
+    }
+    .p-head small {
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .p-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: center;
+    }
+    .p-badges span {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .b-warn {
+      background: var(--orange-soft, #fff2e5);
+      color: #8a4500;
+    }
+    .b-pay {
       background: var(--surface);
       border: 1px solid var(--line);
     }
-    .p-line {
-      height: 10px;
-      border-radius: 5px;
-      background: var(--line);
+    .b-pay i {
+      font-style: normal;
+      font-size: 8px;
+      color: var(--white);
+      background: #f47a00;
+      border-radius: 3px;
+      padding: 1px 3px;
     }
-    .p-line.green {
-      background: var(--green);
+    .p-steps {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 7px;
     }
-    .w70 {
-      width: 70%;
+    .p-steps li {
+      position: relative;
+      padding-left: 20px;
+      color: var(--muted);
     }
-    .w40 {
-      width: 40%;
-    }
-    .p-chips {
-      display: flex;
-      gap: 6px;
-    }
-    .p-chips span {
-      width: 34px;
-      height: 22px;
-      border-radius: 6px;
+    .p-steps li::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 1px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
       border: 1.5px solid var(--line);
+      box-sizing: border-box;
     }
-    .p-chips span.on {
+    .p-steps li.done,
+    .p-steps li.now {
+      color: var(--ink);
+      font-weight: 700;
+    }
+    .p-steps li.done::before {
+      background: var(--green);
       border-color: var(--green);
+    }
+    .p-steps li.now::before {
+      border: 3.5px solid var(--green);
+    }
+    .p-code {
+      display: grid;
+      justify-items: center;
+      gap: 2px;
+      padding: 8px;
+      border-radius: 10px;
+      border: 1.5px solid var(--green);
       background: var(--green-soft);
     }
-    .p-btn {
-      padding: 10px;
-      text-align: center;
-      border-radius: 10px;
-      background: var(--green);
-      color: var(--white);
-      font-size: 11px;
-      font-weight: 700;
+    .p-code small {
+      font-size: 9.5px;
+      font-weight: 600;
+    }
+    .p-code b {
+      font-size: 17px;
+      letter-spacing: 0.08em;
+      color: var(--green);
+    }
+    .p-nav {
+      display: flex;
+      justify-content: space-around;
+      padding-top: 8px;
+      border-top: 1px solid var(--line);
+    }
+    .p-nav span {
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      background: var(--line);
+    }
+    .p-nav span.on {
+      width: 26px;
+      border-radius: 7px;
+      background: var(--green-soft);
+      box-shadow: inset 0 0 0 4px var(--green-soft), inset 0 0 0 7px var(--green);
     }
 
     @media (max-width: 900px) {

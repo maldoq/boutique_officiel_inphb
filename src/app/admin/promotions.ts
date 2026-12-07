@@ -521,7 +521,7 @@ function datesOrder(g: AbstractControl): ValidationErrors | null {
     }
     .kpis strong {
       font-size: var(--fs-lg);
-      font-weight: 800;
+      font-weight: 600;
     }
   `,
 })
@@ -760,11 +760,9 @@ export class PromotionsPage {
     this.usage.set(null);
     this.usageError.set(null);
     this.usageDlg()?.nativeElement.showModal();
-    this.api
-      .promoUsage(p.id)
-      .subscribe({
-        next: (u) => this.usage.set(u),
-        error: (e: ApiError) => this.usageError.set(e),
-      });
+    this.api.promoUsage(p.id).subscribe({
+      next: (u) => this.usage.set(u),
+      error: (e: ApiError) => this.usageError.set(e),
+    });
   }
 }

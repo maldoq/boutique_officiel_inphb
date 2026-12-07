@@ -107,19 +107,17 @@ describe('Panier et code promo', () => {
   it('envoie le code à la validation et ne retient pour la commande qu’un code accepté', () => {
     cart.add(product(), variant(), 1);
     flushTracking();
-    ctl
-      .match(`${BASE}/cart/validate/`)
-      .forEach((r) =>
-        r.flush({
-          items: [],
-          subtotal_xof: 0,
-          discount_xof: 0,
-          fees_xof: 0,
-          total_xof: 0,
-          currency: 'XOF',
-          is_valid: true,
-        }),
-      );
+    ctl.match(`${BASE}/cart/validate/`).forEach((r) =>
+      r.flush({
+        items: [],
+        subtotal_xof: 0,
+        discount_xof: 0,
+        fees_xof: 0,
+        total_xof: 0,
+        currency: 'XOF',
+        is_valid: true,
+      }),
+    );
     cart.applyPromo(' membre1000 ');
     const req = ctl.expectOne(`${BASE}/cart/validate/`);
     expect(req.request.body.promo_code).toBe('MEMBRE1000');
@@ -147,24 +145,22 @@ describe('Panier et code promo', () => {
   it('joint le jeton du client connecté à la validation du panier', () => {
     const auth = TestBed.inject(CustomerAuthService);
     auth.login('a@b.ci', 'x').subscribe();
-    ctl
-      .expectOne(`${BASE}/auth/login/`)
-      .flush({
-        access: 'C1',
-        refresh: 'R1',
-        access_expires_in: 1800,
-        customer: {
-          id: 7,
-          email: 'a@b.ci',
-          first_name: 'A',
-          last_name: 'B',
-          phone: '+2250700000000',
-          default_pickup_point: null,
-          marketing_consent: false,
-          marketing_consent_at: null,
-          notification_preferences: { email: true, sms: false, whatsapp: false },
-        },
-      });
+    ctl.expectOne(`${BASE}/auth/login/`).flush({
+      access: 'C1',
+      refresh: 'R1',
+      access_expires_in: 1800,
+      customer: {
+        id: 7,
+        email: 'a@b.ci',
+        first_name: 'A',
+        last_name: 'B',
+        phone: '+2250700000000',
+        default_pickup_point: null,
+        marketing_consent: false,
+        marketing_consent_at: null,
+        notification_preferences: { email: true, sms: false, whatsapp: false },
+      },
+    });
     cart.add(product(), variant(), 1);
     flushTracking();
     const req = ctl.match(`${BASE}/cart/validate/`).pop()!;
