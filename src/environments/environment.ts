@@ -5,7 +5,7 @@
 export const environment = {
   production: true,
   /** Base de l'API Django REST Framework, préfixe /api/v1 inclus, sans barre finale. */
-  apiBaseUrl: '/api/v1',
+  apiBaseUrl: 'https://boutique-officiel-inphb-backend.onrender.com/api/v1',
   /** Lien vers l'application mobile. null tant qu'aucun lien de store réel n'existe. */
   mobileAppUrl: null as string | null,
   /**

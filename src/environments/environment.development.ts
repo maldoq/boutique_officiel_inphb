@@ -1,7 +1,7 @@
 /** Configuration de développement local (API sur le poste, port 8000). */
 export const environment = {
   production: false,
-  apiBaseUrl: 'boutique-officiel-inphb-backend.onrender.com/api/v1',
+  apiBaseUrl: 'http://localhost:8000/api/v1',
   mobileAppUrl: null as string | null,
   /**
    * MODE DÉMONSTRATION : true = données fictives servies par src/app/demo/ (aucun appel réseau).
