@@ -6,7 +6,6 @@ import { safeNext } from '../../public/account/auth-pages';
 import { passwordRules } from '../../shared/ui/password-input';
 import { CustomerAuthService } from '../customer/customer-auth';
 import { PrivacyService } from '../services/privacy.service';
-import { TrackingService } from '../services/public-api.service';
 import { BASE, setup } from './test-helpers';
 
 const CUSTOMER = {
@@ -24,16 +23,10 @@ const CUSTOMER = {
 describe('Confidentialité', () => {
   beforeEach(setup);
 
-  it('n’envoie ni identifiant de visite ni événement quand la mesure est désactivée', () => {
+  it('n’envoie pas l’identifiant de visite quand la mesure est désactivée', () => {
     TestBed.inject(PrivacyService).setMeasurement(false);
     const http = TestBed.inject(HttpClient);
     const ctl = TestBed.inject(HttpTestingController);
-    let recorded: boolean | undefined;
-    TestBed.inject(TrackingService)
-      .send({ event_type: 'product_view', product_id: 3 })
-      .subscribe((r) => (recorded = r));
-    ctl.expectNone(`${BASE}/tracking/events/`);
-    expect(recorded).toBe(false);
     http.get(`${BASE}/products/`).subscribe();
     const req = ctl.expectOne(`${BASE}/products/`);
     expect(req.request.headers.has('X-Visitor-Id')).toBe(false);

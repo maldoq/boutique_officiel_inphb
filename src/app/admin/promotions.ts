@@ -98,7 +98,7 @@ function datesOrder(g: AbstractControl): ValidationErrors | null {
       (retry)="load()"
     >
       <div class="table-wrap">
-        <table class="table">
+        <table class="table fiches">
           <thead>
             <tr>
               <th>Code</th>
@@ -114,11 +114,11 @@ function datesOrder(g: AbstractControl): ValidationErrors | null {
           <tbody>
             @for (p of filtered(); track p.id) {
               <tr>
-                <td>
+                <td data-label="Code">
                   <strong class="num">{{ p.code }}</strong>
                 </td>
-                <td>{{ p.label }}</td>
-                <td>
+                <td data-label="Offre">{{ p.label }}</td>
+                <td data-label="Public">
                   @if (p.audience === 'all') {
                     <span class="badge badge-grey">Tout le monde</span>
                   } @else {
@@ -126,20 +126,20 @@ function datesOrder(g: AbstractControl): ValidationErrors | null {
                     <span class="small muted">{{ audienceLabel(p) }}</span>
                   }
                 </td>
-                <td class="nowrap">
+                <td class="nowrap" data-label="Remise">
                   {{ describe(p) }}
                   @if (p.min_subtotal_xof) {
                     <br /><span class="small muted">dès {{ p.min_subtotal_xof | xof }}</span>
                   }
                 </td>
-                <td class="small">{{ validity(p) }}</td>
-                <td class="r num">
+                <td class="small" data-label="Validité">{{ validity(p) }}</td>
+                <td class="r num" data-label="Utilisations">
                   {{ p.usage_count }}
                   @if (p.usage_limit) {
                     / {{ p.usage_limit }}
                   }
                 </td>
-                <td>
+                <td data-label="État">
                   @switch (status(p)) {
                     @case ('active') {
                       <span class="badge badge-green">Actif</span>
@@ -158,7 +158,7 @@ function datesOrder(g: AbstractControl): ValidationErrors | null {
                     }
                   }
                 </td>
-                <td class="r nowrap">
+                <td class="act r nowrap">
                   <button type="button" class="btn btn-sm btn-ghost" (click)="openUsage(p)">
                     Utilisations
                   </button>
@@ -400,7 +400,7 @@ function datesOrder(g: AbstractControl): ValidationErrors | null {
           </div>
           @if (u.results.length) {
             <div class="table-wrap">
-              <table class="table">
+              <table class="table fiches">
                 <thead>
                   <tr>
                     <th>Commande</th>
@@ -414,7 +414,7 @@ function datesOrder(g: AbstractControl): ValidationErrors | null {
                 <tbody>
                   @for (r of u.results; track r.order_id) {
                     <tr>
-                      <td>
+                      <td data-label="Commande">
                         <a
                           [routerLink]="['/admin/orders', r.order_id]"
                           class="num"
@@ -422,8 +422,8 @@ function datesOrder(g: AbstractControl): ValidationErrors | null {
                           >{{ r.public_reference }}</a
                         >
                       </td>
-                      <td class="nowrap">{{ r.created_at | frDate }}</td>
-                      <td>
+                      <td class="nowrap" data-label="Date">{{ r.created_at | frDate }}</td>
+                      <td data-label="Client">
                         @if (r.customer_id) {
                           <a
                             [routerLink]="['/admin/clients', r.customer_id]"
@@ -434,9 +434,9 @@ function datesOrder(g: AbstractControl): ValidationErrors | null {
                           {{ r.customer_name }} <span class="badge badge-grey">invité</span>
                         }
                       </td>
-                      <td>{{ r.status_label }}</td>
-                      <td class="r num">− {{ r.discount_xof | xof }}</td>
-                      <td class="r num">{{ r.total_xof | xof }}</td>
+                      <td data-label="Statut">{{ r.status_label }}</td>
+                      <td class="r num" data-label="Remise">− {{ r.discount_xof | xof }}</td>
+                      <td class="r num" data-label="Total">{{ r.total_xof | xof }}</td>
                     </tr>
                   }
                 </tbody>

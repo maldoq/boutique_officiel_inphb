@@ -1,7 +1,12 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { catchError, of } from 'rxjs';
-import { AdminApiService, CsvExport, saveFile } from '../core/admin/admin-api.service';
+import {
+  AdminApiService,
+  ExportFormat,
+  ExportName,
+  saveFile,
+} from '../core/admin/admin-api.service';
 import { AdminAuthService } from '../core/admin/admin-auth';
 import { ApiError } from '../core/api/api-error';
 import { BoxPerformance, DashboardSummary } from '../core/models/admin.models';
@@ -100,7 +105,7 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
         <section class="card trend" aria-labelledby="tr">
           <div class="card-head">
             <h2 id="tr" class="h2">
-              {{ metric() === 'orders' ? 'Commandes' : 'Valeur des commandes' }} par jour
+              {{ trendTitle() }}
             </h2>
             <div class="seg" role="group" aria-label="Indicateur affiché">
               <button
@@ -125,10 +130,11 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
             <app-trend-chart
               [points]="trend()"
               [format]="metric() === 'orders' ? countFmt : moneyFmt"
-              [label]="(metric() === 'orders' ? 'Commandes' : 'Valeur des commandes') + ' par jour'"
+              [unit]="monthly() ? 'month' : 'day'"
+              [label]="trendTitle()"
             />
           } @else {
-            <p class="small muted">Aucune donnée journalière.</p>
+            <p class="small muted">Aucune donnée sur la période.</p>
           }
         </section>
 
@@ -145,24 +151,55 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
             <h2 id="ts" class="h2">Meilleures ventes</h2>
             <app-bars [items]="topSold()" emptyText="Aucune vente sur la période." />
           </section>
-          <section class="card" aria-labelledby="fu">
-            <h2 id="fu" class="h2">Du QR code à la commande</h2>
-            <app-bars [items]="funnel()" emptyText="Aucune visite enregistrée." />
-            @if (s.cart_abandonment_rate !== undefined && s.cart_abandonment_rate !== null) {
-              <p class="small muted foot">
-                Paniers abandonnés : {{ s.cart_abandonment_rate | rate }}
-              </p>
-            }
+          <section class="card" aria-labelledby="qr">
+            <h2 id="qr" class="h2">QR codes des boxes</h2>
+            <app-bars [items]="qrBars()" emptyText="Aucun scan sur la période." />
           </section>
         </div>
+
+        @if (s.customers; as c) {
+          <section aria-labelledby="cl">
+            <h2 id="cl" class="h2 section">Clients</h2>
+            <div class="grid3">
+              <section class="card" aria-labelledby="cl1">
+                <h3 id="cl1" class="h2">Internes et externes</h3>
+                <p class="figure">
+                  <span class="t-val">{{ show(c.total) }}</span>
+                  <span class="small muted"
+                    >compte(s) client, dont {{ show(c.new) }} créé(s) sur la période</span
+                  >
+                </p>
+                <app-split-bar
+                  [items]="internalParts()"
+                  emptyText="Aucun compte client pour l’instant."
+                />
+              </section>
+              <section class="card" aria-labelledby="cl2">
+                <h3 id="cl2" class="h2">Profil des clients</h3>
+                <app-split-bar
+                  [items]="affiliationParts()"
+                  emptyText="Aucun compte client pour l’instant."
+                />
+              </section>
+              <section class="card" aria-labelledby="cl3">
+                <h3 id="cl3" class="h2">Commandes par profil</h3>
+                <app-bars
+                  [items]="ordersByAffiliation()"
+                  emptyText="Aucune commande avec un profil déclaré sur la période."
+                />
+                @if (c.orders_without_affiliation) {
+                  <p class="small muted foot">
+                    {{ show(c.orders_without_affiliation) }} commande(s) sans profil déclaré.
+                  </p>
+                }
+              </section>
+            </div>
+          </section>
+        }
 
         <details class="more">
           <summary>Plus de détails</summary>
           <div class="grid2">
-            <section class="card">
-              <h2 class="h2">Produits les plus consultés</h2>
-              <app-bars [items]="topViewed()" emptyText="Aucune consultation enregistrée." />
-            </section>
             <section class="card">
               <h2 class="h2">Par point de retrait</h2>
               <app-bars [items]="byPickup()" />
@@ -200,7 +237,7 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
             [attr.aria-pressed]="groupBy() === 'box_product'"
             (click)="setGroup('box_product')"
           >
-            Par produit
+            Par QR code
           </button>
         </div>
       </div>
@@ -213,7 +250,7 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
       >
         @if (perf(); as p) {
           <div class="table-wrap">
-            <table class="table">
+            <table class="table fiches">
               <caption class="sr-only">
                 Indicateurs par box sur la période
               </caption>
@@ -221,9 +258,14 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
                 <tr>
                   <th scope="col">Box</th>
                   @if (groupBy() === 'box_product') {
-                    <th scope="col">Produit</th>
+                    <th scope="col">QR code</th>
+                  } @else {
+                    <th scope="col" class="r">QR de la box</th>
+                    <th scope="col" class="r">QR des articles</th>
                   }
-                  <th scope="col" class="r">Scans</th>
+                  <th scope="col" class="r">
+                    {{ groupBy() === 'box' ? 'Total des scans' : 'Scans' }}
+                  </th>
                   <th scope="col" class="r">Visiteurs</th>
                   <th scope="col" class="r">Commandes</th>
                   <th scope="col" class="r">Scan → commande</th>
@@ -233,18 +275,25 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
               <tbody>
                 @for (r of p.results; track $index) {
                   <tr>
-                    <td>
+                    <td data-label="Box">
                       {{ r.box.code }}
                       <span class="muted small d">{{ r.box.label }}</span>
                     </td>
                     @if (groupBy() === 'box_product') {
-                      <td>{{ r.product?.name ?? '—' }}</td>
+                      <td data-label="QR code">{{ r.product?.name ?? 'QR de la box' }}</td>
+                    } @else {
+                      <td class="r num" data-label="QR de la box">{{ r.box_scans }}</td>
+                      <td class="r num" data-label="QR des articles">{{ r.product_scans }}</td>
                     }
-                    <td class="r num">{{ r.scans }}</td>
-                    <td class="r num">{{ r.unique_visitors }}</td>
-                    <td class="r num">{{ r.orders_attributed }}</td>
-                    <td class="r num">{{ r.rates.scan_to_order | rate }}</td>
-                    <td class="r num">{{ r.order_value_attributed_xof | xof }}</td>
+                    <td class="r num" data-label="Scans">{{ r.scans }}</td>
+                    <td class="r num" data-label="Visiteurs">{{ r.unique_visitors }}</td>
+                    <td class="r num" data-label="Commandes">{{ r.orders_attributed }}</td>
+                    <td class="r num" data-label="Scan → commande">
+                      {{ r.rates.scan_to_order | rate }}
+                    </td>
+                    <td class="r num" data-label="Valeur">
+                      {{ r.order_value_attributed_xof | xof }}
+                    </td>
                   </tr>
                 }
               </tbody>
@@ -269,16 +318,36 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
 
     @if (auth.can('analytics.export')) {
       <details class="more">
-        <summary>Exporter (Excel)</summary>
-        <p class="small muted">
-          Fichiers CSV de la période affichée, ouverts directement par Excel.
-        </p>
+        <summary>Exporter (Excel ou CSV)</summary>
+        <p class="small muted">Données de la période affichée.</p>
+        <div class="exp-format" role="radiogroup" aria-label="Format du fichier">
+          <label>
+            <input
+              type="radio"
+              name="exp-format"
+              value="xlsx"
+              [checked]="exportFormat() === 'xlsx'"
+              (change)="exportFormat.set('xlsx')"
+            />
+            Excel (.xlsx)
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="exp-format"
+              value="csv"
+              [checked]="exportFormat() === 'csv'"
+              (change)="exportFormat.set('csv')"
+            />
+            CSV
+          </label>
+        </div>
         <div class="exp-actions">
           <button
             type="button"
             class="btn btn-sm"
             [disabled]="exporting() !== null"
-            (click)="exportCsv('box-performance', { group_by: groupBy() })"
+            (click)="exportFile('box-performance', { group_by: groupBy() })"
           >
             {{ exporting() === 'box-performance' ? 'Export…' : 'Performance des boxes' }}
           </button>
@@ -286,16 +355,16 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
             type="button"
             class="btn btn-sm"
             [disabled]="exporting() !== null"
-            (click)="exportCsv('products')"
+            (click)="exportFile('products')"
           >
-            {{ exporting() === 'products' ? 'Export…' : 'Ventes et vues par produit' }}
+            {{ exporting() === 'products' ? 'Export…' : 'Ventes par produit' }}
           </button>
           @if (auth.can('orders.view')) {
             <button
               type="button"
               class="btn btn-sm"
               [disabled]="exporting() !== null"
-              (click)="exportCsv('orders')"
+              (click)="exportFile('orders')"
             >
               {{ exporting() === 'orders' ? 'Export…' : 'Commandes' }}
             </button>
@@ -305,7 +374,7 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
               type="button"
               class="btn btn-sm"
               [disabled]="exporting() !== null"
-              (click)="exportCsv('stock-movements')"
+              (click)="exportFile('stock-movements')"
             >
               {{ exporting() === 'stock-movements' ? 'Export…' : 'Mouvements de stock' }}
             </button>
@@ -390,6 +459,7 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
     }
     .tile {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 0.25rem;
       align-content: start;
     }
@@ -419,10 +489,25 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
     .trend {
       margin-bottom: 1rem;
     }
-    .grid2 {
+    .grid2,
+    .grid3 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
       gap: 1rem;
+    }
+    .grid3 {
+      grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+    }
+    .section {
+      margin: 1.5rem 0 0.75rem;
+      font-size: var(--fs-lg);
+    }
+    .figure {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.25rem 0.5rem;
+      margin: 0 0 0.75rem;
     }
     .foot {
       margin: 0.75rem 0 0;
@@ -478,6 +563,19 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
     .r {
       text-align: right;
     }
+    .exp-format {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem 1.25rem;
+      font-size: var(--fs-sm);
+    }
+    .exp-format label {
+      display: inline-flex;
+      gap: 0.375rem;
+      align-items: center;
+      min-height: 32px;
+      cursor: pointer;
+    }
     .exp-actions {
       display: flex;
       flex-wrap: wrap;
@@ -504,13 +602,42 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
       margin: 0 0 0.25rem;
       color: var(--muted);
     }
+    @media (max-width: 640px) {
+      .tiles {
+        gap: 0.625rem;
+      }
+      .tile {
+        padding: 0.875rem;
+      }
+      .t-val {
+        font-size: clamp(1rem, 4.8vw, 1.375rem);
+      }
+      .card,
+      .more {
+        padding-inline: 1rem;
+      }
+      .todo {
+        display: grid;
+        gap: 0.5rem;
+      }
+      .todo-item app-icon:last-child {
+        margin-left: auto;
+      }
+      .seg button {
+        padding-block: 0.5rem;
+      }
+      .exp-actions .btn {
+        flex: 1 1 100%;
+      }
+    }
   `,
 })
 export class DashboardPage {
   private api = inject(AdminApiService);
   protected auth = inject(AdminAuthService);
   private toast = inject(ToastService);
-  protected exporting = signal<CsvExport | null>(null);
+  protected exporting = signal<ExportName | null>(null);
+  protected exportFormat = signal<ExportFormat>('xlsx');
   protected period = signal<Period>(defaultPeriod());
   protected groupBy = signal<'box' | 'box_product'>('box');
 
@@ -526,27 +653,69 @@ export class DashboardPage {
   protected moneyFmt = (v: number) => formatXof(v);
   private boxesOpened = false;
 
-  protected dailyOrders = computed(() => (this.summary()?.daily ?? []).map((d) => d.orders));
-  protected dailyValue = computed(() => (this.summary()?.daily ?? []).map((d) => d.value_xof));
+  /** Au-delà d'un trimestre, une courbe au jour est illisible : on regroupe par mois. */
+  protected monthly = computed(() => (this.summary()?.daily?.length ?? 0) > 92);
+  private series = computed(() => {
+    const daily = this.summary()?.daily ?? [];
+    if (!this.monthly()) return daily;
+    const months = new Map<string, { date: string; orders: number; value_xof: number }>();
+    for (const d of daily) {
+      const date = `${d.date.slice(0, 7)}-01`;
+      const m = months.get(date) ?? { date, orders: 0, value_xof: 0 };
+      m.orders += d.orders;
+      m.value_xof += d.value_xof;
+      months.set(date, m);
+    }
+    return [...months.values()];
+  });
+  protected dailyOrders = computed(() => this.series().map((d) => d.orders));
+  protected dailyValue = computed(() => this.series().map((d) => d.value_xof));
   protected trend = computed(() =>
-    (this.summary()?.daily ?? []).map((d) => ({
+    this.series().map((d) => ({
       date: d.date,
       value: this.metric() === 'orders' ? d.orders : d.value_xof,
     })),
   );
+  protected trendTitle = computed(
+    () =>
+      (this.metric() === 'orders' ? 'Commandes' : 'Valeur des commandes') +
+      (this.monthly() ? ' par mois' : ' par jour'),
+  );
   protected statusParts = computed(() =>
     this.byStatus().map((b) => ({ label: b.label, value: b.value })),
   );
-  protected funnel = computed<BarItem[]>(() => {
-    const f = this.summary()?.funnel;
-    if (!f || (!f.scans && !f.product_views)) return [];
+  protected qrBars = computed<BarItem[]>(() => {
+    const q = this.summary()?.qr;
+    if (!q || (!q.scans && !q.orders_attributed)) return [];
     return [
-      { label: 'Scans de QR code', value: f.scans },
-      { label: 'Fiches produit vues', value: f.product_views },
-      { label: 'Ajouts au panier', value: f.add_to_cart },
-      { label: 'Commandes passées', value: f.orders },
+      { label: 'Scans des QR de box', value: q.box_scans },
+      { label: 'Scans des QR d’articles', value: q.product_scans },
+      { label: 'Visiteurs différents', value: q.unique_visitors },
+      { label: 'Commandes après un scan', value: q.orders_attributed },
     ];
   });
+  protected internalParts = computed(() => {
+    const c = this.summary()?.customers;
+    return [
+      { label: 'Internes (INP-HB)', value: c?.internal ?? 0 },
+      { label: 'Externes', value: c?.external ?? 0 },
+    ];
+  });
+  protected affiliationParts = computed(() =>
+    (this.summary()?.customers?.by_affiliation ?? []).map((a) => ({
+      label: a.label,
+      value: a.total,
+    })),
+  );
+  protected ordersByAffiliation = computed<BarItem[]>(() =>
+    (this.summary()?.customers?.by_affiliation ?? [])
+      .filter((a) => a.orders)
+      .map((a) => ({
+        label: a.label,
+        value: a.orders,
+        display: `${a.orders} cmd · ${formatXof(a.value_xof)}`,
+      })),
+  );
   protected todo = computed(() => {
     const s = this.summary();
     if (!s) return [];
@@ -618,9 +787,6 @@ export class DashboardPage {
       value: p.units,
       display: `${p.units} u.`,
     })),
-  );
-  protected topViewed = computed<BarItem[]>(() =>
-    (this.summary()?.top_products_viewed ?? []).map((p) => ({ label: p.name, value: p.views })),
   );
   protected byCategory = computed<BarItem[]>(() =>
     (this.summary()?.sales_by_category ?? []).map((c) => ({
@@ -695,9 +861,9 @@ export class DashboardPage {
       });
   }
 
-  protected exportCsv(name: CsvExport, extra: Record<string, unknown> = {}): void {
+  protected exportFile(name: ExportName, extra: Record<string, unknown> = {}): void {
     this.exporting.set(name);
-    this.api.exportCsv(name, { ...this.period(), ...extra }).subscribe({
+    this.api.exportFile(name, this.exportFormat(), { ...this.period(), ...extra }).subscribe({
       next: (file) => {
         this.exporting.set(null);
         saveFile(file);

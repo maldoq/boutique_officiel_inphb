@@ -101,7 +101,7 @@ const PERKS: Record<'login' | 'register', { icon: string; title: string; text: s
       margin: 0 auto;
       padding: clamp(1rem, 3vw, 2.5rem) clamp(0.75rem, 3vw, 1.5rem);
       display: grid;
-      grid-template-columns: minmax(280px, 0.9fr) 1.1fr;
+      grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1.1fr);
       gap: clamp(1rem, 3vw, 2.5rem);
       align-items: stretch;
       min-height: calc(100vh - var(--header-h) - 2rem);
@@ -216,7 +216,7 @@ const PERKS: Record<'login' | 'register', { icon: string; title: string; text: s
     }
     @media (max-width: 860px) {
       .shell {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         min-height: 0;
       }
       .brand-in {
@@ -767,7 +767,7 @@ const STEP_FIELDS: Record<StepId, string[]> = {
     .seg-opt input, .aff-opt input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
     .seg-opt.on { background: var(--green); color: var(--white); }
     .seg-opt:has(input:focus-visible), .aff-opt:has(input:focus-visible) { outline: 3px solid var(--orange); outline-offset: 2px; }
-    .aff { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+    .aff { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
     .aff-opt { position: relative; display: grid; gap: 0.125rem; padding: 0.75rem; border: 1.5px solid var(--line-strong); border-radius: var(--r-md); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
     .aff-opt.on { border-color: var(--green); background: var(--green-soft); }
     .aff-opt strong { font-size: var(--fs-sm); }
@@ -787,9 +787,14 @@ const STEP_FIELDS: Record<StepId, string[]> = {
     .nav { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
     .grow { flex: 1; min-width: 12rem; }
     @media (max-width: 560px) {
-      .aff { grid-template-columns: 1fr; }
+      .aff { grid-template-columns: minmax(0, 1fr); }
       .lbl { display: none; }
       .on .lbl { display: block; }
+      .nav { flex-wrap: wrap; gap: 0.5rem; }
+      .nav .btn-ghost { padding-inline: 0.5rem; }
+      .nav .grow { min-width: 9rem; }
+      .nav .skip { margin-left: auto; }
+      .nav .skip + .grow { flex-basis: 100%; }
     }
   `,
 })

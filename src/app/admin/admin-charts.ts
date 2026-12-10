@@ -38,7 +38,13 @@ const DAY_FMT = new Intl.DateTimeFormat('fr-FR', {
   month: 'short',
   timeZone: 'UTC',
 });
-const dayLabel = (iso: string) => DAY_FMT.format(new Date(`${iso}T00:00:00Z`));
+const MONTH_FMT = new Intl.DateTimeFormat('fr-FR', {
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+const dateLabel = (iso: string, unit: 'day' | 'month') =>
+  (unit === 'day' ? DAY_FMT : MONTH_FMT).format(new Date(`${iso}T00:00:00Z`));
 
 /**
  * Courbe d'une série dans le temps (aire légère + trait 2 px), réticule et info-bulle au survol,
@@ -105,7 +111,7 @@ const dayLabel = (iso: string) => DAY_FMT.format(new Date(`${iso}T00:00:00Z`));
           }}
         </caption>
         <tr>
-          <th scope="col">Jour</th>
+          <th scope="col">{{ unit() === 'day' ? 'Jour' : 'Mois' }}</th>
           <th scope="col">Valeur</th>
         </tr>
         @for (p of points(); track p.date) {
@@ -188,6 +194,8 @@ export class TrendChart {
   readonly label = input('Évolution');
   readonly format = input<(v: number) => string>((v) => new Intl.NumberFormat('fr-FR').format(v));
   readonly height = input(220);
+  /** month : chaque point est un mois (date = premier jour du mois). */
+  readonly unit = input<'day' | 'month'>('day');
 
   protected accent = ACCENT;
   protected padL = 44;
@@ -220,7 +228,7 @@ export class TrendChart {
       ...p,
       x: this.x(i),
       y: this.y(p.value),
-      day: dayLabel(p.date),
+      day: dateLabel(p.date, this.unit()),
     })),
   );
   protected linePath = computed(() =>

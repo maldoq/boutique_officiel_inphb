@@ -72,17 +72,17 @@ export const NAV: {
     group: 'Boutique',
   },
   {
-    path: '/admin/tracking',
-    label: 'Traçabilité',
-    cap: 'tracking.view',
-    icon: 'route',
-    group: 'Boutique',
-  },
-  {
     path: '/admin/personnel',
     label: 'Personnel & rôles',
     cap: 'users.manage',
     icon: 'shield',
+    group: 'Administration',
+  },
+  {
+    path: '/admin/tracabilite',
+    label: 'Traçabilité',
+    cap: 'audit.view',
+    icon: 'route',
     group: 'Administration',
   },
   {
@@ -96,11 +96,8 @@ export const NAV: {
 
 const ROLE_LABELS: Record<string, string> = {
   ADMIN_GENERAL: 'Administrateur général',
-  RESPONSABLE_BOUTIQUE: 'Responsable Boutique',
   GESTIONNAIRE_CATALOGUE: 'Catalogue et stocks',
   GESTIONNAIRE_COMMANDES: 'Commandes et retraits',
-  MARKETING: 'Marketing / Communication',
-  STATS_AUDIT: 'Statistiques / audit',
   LIVREUR: 'Livreur',
 };
 
@@ -190,7 +187,7 @@ const ROLE_LABELS: Record<string, string> = {
   styles: `
     .shell {
       display: grid;
-      grid-template-columns: 232px 1fr;
+      grid-template-columns: 232px minmax(0, 1fr);
       min-height: 100dvh;
       background: var(--surface);
     }
@@ -400,7 +397,7 @@ const ROLE_LABELS: Record<string, string> = {
     }
     @media (max-width: 900px) {
       .shell {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
       .side {
         position: fixed;
@@ -422,6 +419,24 @@ const ROLE_LABELS: Record<string, string> = {
     @media (max-width: 560px) {
       .who {
         display: none;
+      }
+    }
+    @media (max-width: 900px) {
+      nav a {
+        padding-block: 0.6875rem;
+      }
+      .close,
+      .burger {
+        min-width: 44px;
+        min-height: 44px;
+        align-items: center;
+        justify-content: center;
+      }
+      .burger {
+        margin-left: -0.625rem;
+      }
+      .foot-link {
+        min-height: 40px;
       }
     }
   `,

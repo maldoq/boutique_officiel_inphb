@@ -225,7 +225,7 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
           <section class="panel wide">
             <h2 class="h2">Articles</h2>
             <div class="table-wrap">
-              <table class="table">
+              <table class="table fiches">
                 <thead>
                   <tr>
                     <th>Produit</th>
@@ -239,7 +239,7 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
                 <tbody>
                   @for (i of o.items ?? []; track $index) {
                     <tr>
-                      <td>
+                      <td data-label="Produit">
                         <div class="prod">
                           <app-thumb [src]="i.image_url" [alt]="i.product_name" [size]="56" />
                           <span>
@@ -256,10 +256,10 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
                           </span>
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Variante / SKU">
                         {{ i.variant_label }}<br /><span class="small muted num">{{ i.sku }}</span>
                       </td>
-                      <td>
+                      <td data-label="Source (box / QR)">
                         @if (i.source?.box_code) {
                           <span class="badge badge-orange">{{ i.source!.box_code }}</span>
                           <span class="small muted num">{{ i.source!.qr_code }}</span>
@@ -267,9 +267,9 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
                           <span class="muted">Sans QR</span>
                         }
                       </td>
-                      <td class="r num">{{ i.unit_price_xof | xof }}</td>
-                      <td class="r num">{{ i.quantity }}</td>
-                      <td class="r num">{{ i.line_total_xof | xof }}</td>
+                      <td class="r num" data-label="Prix unitaire">{{ i.unit_price_xof | xof }}</td>
+                      <td class="r num" data-label="Qté">{{ i.quantity }}</td>
+                      <td class="r num" data-label="Total">{{ i.line_total_xof | xof }}</td>
                     </tr>
                   }
                 </tbody>
@@ -493,7 +493,7 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
     }
     @media (max-width: 860px) {
       .grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
     }
   `,

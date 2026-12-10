@@ -66,8 +66,8 @@ const qrHistory = { 1: [{ action: 'qr.create', actor_email: 'demo@exemple.ci', c
 const tokens = new Map(); // access -> user
 const refreshTokens = new Set();
 const USER = {
-  id: 1, email: 'demo@exemple.ci', first_name: 'Compte', last_name: 'Démo', roles: ['RESPONSABLE_BOUTIQUE'], must_change_password: false,
-  capabilities: ['catalog.view', 'catalog.manage', 'stock.view', 'stock.manage', 'orders.view', 'orders.manage', 'boxes.view', 'boxes.manage', 'tracking.view', 'analytics.view', 'analytics.export', 'audit.view', 'settings.manage', 'pickup.manage', 'payments.view'],
+  id: 1, email: 'demo@exemple.ci', first_name: 'Compte', last_name: 'Démo', roles: ['ADMIN_GENERAL'], must_change_password: false,
+  capabilities: ['catalog.view', 'catalog.manage', 'stock.view', 'stock.manage', 'orders.view', 'orders.manage', 'boxes.view', 'boxes.manage', 'analytics.view', 'analytics.export', 'audit.view', 'settings.manage', 'pickup.manage', 'payments.view'],
 };
 
 // ---------------------------------------------------------------- utilitaires

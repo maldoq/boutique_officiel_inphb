@@ -21,8 +21,8 @@ export const BOX_CODE = /^BOX-[A-Z0-9]+(-[A-Z0-9]+)*$/;
       <div>
         <h1 class="h1">Boxes vitrées & QR codes</h1>
         <p class="small muted">
-          Chaque couple box–produit a son propre QR code, pour attribuer scans et commandes à la
-          bonne vitrine.
+          Chaque box a son QR code, qui ouvre la boutique, et chaque article exposé a le sien, qui
+          ouvre sa fiche. Les scans et les commandes sont ainsi attribués à la bonne vitrine.
         </p>
       </div>
     </div>
@@ -37,13 +37,14 @@ export const BOX_CODE = /^BOX-[A-Z0-9]+(-[A-Z0-9]+)*$/;
           (retry)="load()"
         >
           <div class="table-wrap">
-            <table class="table">
+            <table class="table fiches">
               <thead>
                 <tr>
                   <th>Code</th>
                   <th>Libellé</th>
                   <th>Site / emplacement</th>
-                  <th class="r">QR actifs</th>
+                  <th class="r">Articles</th>
+                  <th class="r">Scans</th>
                   <th>Produits exposés</th>
                   <th>État</th>
                   @if (auth.can('boxes.manage')) {
@@ -54,24 +55,25 @@ export const BOX_CODE = /^BOX-[A-Z0-9]+(-[A-Z0-9]+)*$/;
               <tbody>
                 @for (b of boxes(); track b.id) {
                   <tr>
-                    <td>
+                    <td data-label="Code">
                       <a [routerLink]="['/admin/boxes', b.id]" class="num"
                         ><strong>{{ b.code }}</strong></a
                       >
                     </td>
-                    <td>{{ b.label }}</td>
-                    <td>
+                    <td data-label="Libellé">{{ b.label }}</td>
+                    <td data-label="Site / emplacement">
                       {{ b.site }}
                       @if (b.location_details) {
                         <br /><span class="small muted">{{ b.location_details }}</span>
                       }
                     </td>
-                    <td class="r num">{{ b.active_qr_count ?? '—' }}</td>
-                    <td class="small">
+                    <td class="r num" data-label="Articles">{{ b.active_qr_count ?? '—' }}</td>
+                    <td class="r num" data-label="Scans">{{ b.scans_count ?? '—' }}</td>
+                    <td class="small large" data-label="Produits exposés">
                       <app-thumb-strip [items]="productThumbs(b)" [max]="4" [size]="32" />
                       <div>{{ productsOf(b) }}</div>
                     </td>
-                    <td>
+                    <td data-label="État">
                       @if (b.is_active) {
                         <span class="badge badge-green">Active</span>
                       } @else {
@@ -79,7 +81,7 @@ export const BOX_CODE = /^BOX-[A-Z0-9]+(-[A-Z0-9]+)*$/;
                       }
                     </td>
                     @if (auth.can('boxes.manage')) {
-                      <td class="r">
+                      <td class="act r">
                         <button type="button" class="btn btn-sm" (click)="toggle(b)">
                           {{ b.is_active ? 'Désactiver' : 'Activer' }}
                         </button>
@@ -177,7 +179,7 @@ export const BOX_CODE = /^BOX-[A-Z0-9]+(-[A-Z0-9]+)*$/;
     }
     .layout {
       display: grid;
-      grid-template-columns: 1fr 320px;
+      grid-template-columns: minmax(0, 1fr) 300px;
       gap: 1.5rem;
       align-items: start;
     }
@@ -200,9 +202,9 @@ export const BOX_CODE = /^BOX-[A-Z0-9]+(-[A-Z0-9]+)*$/;
       font-weight: 600;
       margin: 0;
     }
-    @media (max-width: 1000px) {
+    @media (max-width: 1500px) {
       .layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
     }
   `,
@@ -236,6 +238,7 @@ export class BoxesPage {
   protected multi = computed(() => {
     const byProduct = new Map<string, Set<string>>();
     for (const q of this.activeQrs()) {
+      if (!q.product) continue;
       const set = byProduct.get(q.product.name) ?? new Set<string>();
       set.add(q.box.code);
       byProduct.set(q.product.name, set);
@@ -298,7 +301,7 @@ export class BoxesPage {
         this.boxes.update((list) => [...list, b]);
         this.form.reset({ code: '', label: '', site: '', location_details: '', is_active: true });
         this.submitted.set(false);
-        this.toast.show(`Box ${b.code} créée.`);
+        this.toast.show(`Box ${b.code} créée avec son QR code.`);
       },
       error: (e: ApiError) => {
         this.saving.set(false);
@@ -315,7 +318,7 @@ export class BoxesPage {
       b.is_active &&
       !(await this.confirm.ask(
         `Désactiver ${b.code} ?`,
-        'Ses QR codes ne permettront plus d’ouvrir les produits tant que la box restera inactive.',
+        'Ni son QR code ni ceux de ses articles ne s’ouvriront tant que la box restera inactive.',
         'Désactiver',
         true,
       ))

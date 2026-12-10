@@ -116,6 +116,9 @@ import { Stars, formatRating } from './stars';
       outline: 3px solid var(--orange);
       outline-offset: 2px;
     }
+    .rating app-stars {
+      flex: none;
+    }
     .rating {
       display: flex;
       gap: 0.3rem;
@@ -144,7 +147,7 @@ import { Stars, formatRating } from './stars';
     }
     .compact {
       grid-template-rows: none;
-      grid-template-columns: 120px 1fr;
+      grid-template-columns: 120px minmax(0, 1fr);
     }
     .compact .media {
       height: 100%;
@@ -153,6 +156,29 @@ import { Stars, formatRating } from './stars';
       --ratio: auto;
       height: 100%;
       min-height: 120px;
+    }
+    @media (max-width: 640px) {
+      .card:not(.compact) .body {
+        gap: 0.25rem;
+        padding: 0.625rem 0.75rem 0.75rem;
+      }
+      .card:not(.compact) .name {
+        font-size: var(--fs-sm);
+      }
+      .card:not(.compact) .cat {
+        font-size: 0.75rem;
+      }
+      .card:not(.compact) .sale {
+        top: 0.375rem;
+        left: 0.375rem;
+      }
+      .meta {
+        flex-wrap: wrap;
+        gap: 0 0.5rem;
+      }
+      .compact {
+        grid-template-columns: 104px minmax(0, 1fr);
+      }
     }
   `,
 })

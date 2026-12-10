@@ -16,7 +16,6 @@ export type Capability =
   | 'pickup.manage'
   | 'boxes.view'
   | 'boxes.manage'
-  | 'tracking.view'
   | 'analytics.view'
   | 'analytics.export'
   | 'payments.view'
@@ -273,7 +272,10 @@ export interface AdminBox {
   location_details: string;
   is_active: boolean;
   notes?: string;
+  /** QR d'articles actifs (le QR de la box n'est pas compté). */
   active_qr_count?: number;
+  /** Scans de tous les QR de la box, le sien compris. */
+  scans_count?: number;
   products?: { id: number; name: string; slug?: string; thumbnail_url?: string | null }[];
 }
 
@@ -285,7 +287,9 @@ export interface AdminQrCode {
   image_png_url: string;
   image_svg_url: string;
   box: { id: number; code: string; label: string };
-  product: { id: number; slug: string; name: string; thumbnail_url?: string | null };
+  /** box : QR de la box, qui ouvre la boutique. product : QR d'un article exposé. */
+  kind: 'box' | 'product';
+  product: { id: number; slug: string; name: string; thumbnail_url?: string | null } | null;
   replaced_by: number | { id: number; code: string } | null;
   scans_count: number;
   note?: string;
@@ -299,24 +303,19 @@ export interface QrHistoryEntry {
   created_at: string;
 }
 
-export interface Rates {
-  scan_to_view: number | null;
-  view_to_cart: number | null;
-  scan_to_order: number | null;
-}
-
 export interface BoxPerformanceRow {
   box: { id: number; code: string; label: string };
-  product?: { id: number; name: string; slug?: string };
+  /** Regroupement par QR code : null = QR de la box elle-même. */
+  product?: { id: number; name: string; slug?: string } | null;
   scans: number;
+  box_scans: number;
+  product_scans: number;
   unique_visitors: number;
-  product_views: number;
-  add_to_cart: number;
   orders_attributed: number;
   units_attributed: number;
   order_value_attributed_xof: number;
   paid_revenue_xof: number;
-  rates: Rates;
+  rates: { scan_to_order: number | null };
 }
 
 export interface BoxPerformance {
@@ -345,46 +344,63 @@ export interface DashboardSummary {
   orders_collected?: number;
   low_stock_variants?: number;
   out_of_stock_variants?: number;
-  scans?: number;
-  /** Visiteurs ayant ajouté au panier sans commander ÷ visiteurs ayant ajouté (null : non mesurable). */
-  cart_abandonment_rate?: number | null;
-  /** Visiteurs anonymes distincts à chaque étape du tunnel. */
-  funnel?: {
+  qr?: {
     scans: number;
-    product_views: number;
-    add_to_cart: number;
-    checkout_started: number;
-    orders: number;
+    box_scans: number;
+    product_scans: number;
+    unique_visitors: number;
+    orders_attributed: number;
+  };
+  /** Comptes clients actifs, par profil déclaré à l'inscription. */
+  customers?: {
+    total: number;
+    /** Comptes créés sur la période. */
+    new: number;
+    internal: number;
+    external: number;
+    by_affiliation: {
+      affiliation: string;
+      label: string;
+      internal: boolean;
+      total: number;
+      new: number;
+      orders: number;
+      value_xof: number;
+    }[];
+    orders_without_affiliation: number;
   };
   /** Commandes non annulées jour par jour (jours vides à 0). */
   daily?: { date: string; orders: number; value_xof: number }[];
   top_products_sold?: { product_id?: number; name: string; units: number; value_xof?: number }[];
-  top_products_viewed?: { product_id?: number; name: string; views: number }[];
   sales_by_category?: { category: string; value_xof: number; units?: number }[];
   sales_by_pickup_point?: { pickup_point: string; orders: number; value_xof?: number }[];
   sales_by_payment_method?: { method: string; value_xof: number }[];
 }
 
-export type EventType =
-  | 'qr_scan'
-  | 'product_view'
-  | 'add_to_cart'
-  | 'remove_from_cart'
-  | 'checkout_started'
-  | 'order_created';
-
-export interface AdminTrackingEvent {
+export interface ActivityEntry {
   id: number;
-  event_type: EventType;
-  occurred_at: string;
-  visitor_id: string;
-  channel: string;
-  qr?: { id?: number; code: string } | string | null;
-  box?: { id?: number; code: string; label?: string } | string | null;
-  product?: { id: number; name: string } | string | null;
-  variant?: { id: number; label?: string; sku?: string } | string | null;
-  order?: { public_reference: string } | string | null;
-  quantity?: number | null;
+  created_at: string;
+  actor_id: number;
+  actor_name: string;
+  actor_email: string;
+  module: string;
+  action: string;
+  action_label: string;
+  object_type: string;
+  object_id: string;
+  object_repr: string;
+  changes: {
+    field: string;
+    label: string;
+    before: string | null;
+    after: string | null;
+  }[];
+  ip_address: string | null;
+}
+
+export interface ActivityOptions {
+  actors: { id: number; name: string; role: string }[];
+  modules: string[];
 }
 
 /**

@@ -226,18 +226,19 @@ function variantById(id: number): { p: DemoProduct; v: DemoVariant } | null {
 function qrOut(q: DemoQr, base: string) {
   const d = load();
   const b = d.boxes.find((x) => x.id === q.box)!;
-  const p = d.products.find((x) => x.id === q.product)!;
+  const p = d.products.find((x) => x.id === q.product);
   return {
     id: q.id,
+    kind: p ? 'product' : 'box',
     code: q.code,
     is_active: q.is_active,
     public_url: `${location.origin}/q/${q.code}`,
     image_png_url: `${base}/admin/qr-codes/${q.id}/image/?format=png`,
     image_svg_url: `${base}/admin/qr-codes/${q.id}/image/?format=svg`,
     box: { id: b.id, code: b.code, label: b.label },
-    product: { id: p.id, slug: p.slug, name: p.name },
+    product: p ? { id: p.id, slug: p.slug, name: p.name } : null,
     replaced_by: q.replaced_by,
-    scans_count: d.events.filter((e) => e.event_type === 'qr_scan' && e.qr === q.id).length,
+    scans_count: d.events.filter((e) => e.qr === q.id).length,
     note: q.note,
     created_at: q.created_at,
   };
@@ -246,10 +247,11 @@ function qrOut(q: DemoQr, base: string) {
 function boxOut(id: number) {
   const d = load();
   const b = d.boxes.find((x) => x.id === id)!;
-  const active = d.qrs.filter((q) => q.box === id && q.is_active);
+  const active = d.qrs.filter((q) => q.box === id && q.is_active && q.product !== null);
   return {
     ...b,
     active_qr_count: active.length,
+    scans_count: d.events.filter((e) => e.box === id).length,
     products: active.map((q) => {
       const p = d.products.find((x) => x.id === q.product)!;
       return { id: p.id, name: p.name, slug: p.slug };
@@ -377,21 +379,14 @@ const inPeriod = (iso: string, q: URLSearchParams) => {
   );
 };
 
-function record(
-  type: DemoEvent['event_type'],
-  e: Partial<DemoEvent> & { visitor_id: string; channel: string },
+function recordScan(
+  e: Pick<DemoEvent, 'visitor_id' | 'channel' | 'qr' | 'box' | 'product'>,
 ): DemoEvent {
   const d = load();
   const ev: DemoEvent = {
     id: d.events.length + 1,
-    event_type: type,
+    event_type: 'qr_scan',
     occurred_at: now(),
-    qr: null,
-    box: null,
-    product: null,
-    variant: null,
-    order: null,
-    quantity: null,
     ...e,
   };
   d.events.push(ev);
@@ -614,55 +609,29 @@ route('GET', '/qr/:code/resolve', ({ params, visitor, channel }) => {
   const q = d.qrs.find((x) => x.code === params['code'].toUpperCase());
   if (!q) throw fail(404, 'qr_not_found', 'Ce QR code est inconnu.');
   const b = d.boxes.find((x) => x.id === q.box)!;
-  const p = d.products.find((x) => x.id === q.product)!;
-  if (!q.is_active || !b.is_active || !p.is_active)
+  const p = d.products.find((x) => x.id === q.product);
+  if (!q.is_active || !b.is_active || (p && !p.is_active))
     throw fail(410, 'qr_inactive', 'Ce QR code n’est plus actif.', { redirect_path: '/' });
   const recent = d.events.find(
     (e) =>
-      e.event_type === 'qr_scan' &&
-      e.qr === q.id &&
-      e.visitor_id === visitor &&
-      Date.now() - Date.parse(e.occurred_at) < 10_000,
+      e.qr === q.id && e.visitor_id === visitor && Date.now() - Date.parse(e.occurred_at) < 10_000,
   );
   const ev =
-    recent ??
-    record('qr_scan', { visitor_id: visitor, channel, qr: q.id, box: b.id, product: p.id });
+    recent ?? recordScan({ visitor_id: visitor, channel, qr: q.id, box: b.id, product: q.product });
   save();
   return {
     qr_code: q.code,
     box: { code: b.code, label: b.label, site: b.site },
-    product: { id: p.id, slug: p.slug, name: p.name },
-    redirect_path: `/produits/${p.slug}?src=${q.code}`,
+    product: p ? { id: p.id, slug: p.slug, name: p.name } : null,
+    redirect_path: p ? `/produits/${p.slug}?src=${q.code}` : '/boutique',
     attribution: {
       source_qr_code: q.code,
       source_box_code: b.code,
-      source_product_id: p.id,
+      source_product_id: q.product,
       scanned_at: ev.occurred_at,
     },
     visitor_id: visitor,
   };
-});
-route('POST', '/tracking/events', ({ body, visitor, channel }) => {
-  const allowed = ['product_view', 'add_to_cart', 'remove_from_cart', 'checkout_started'];
-  if (!allowed.includes(body?.event_type))
-    throw invalid({ event_type: ['Type d’événement non autorisé.'] });
-  const d = load();
-  const p = d.products.find((x) => x.id === body.product_id || x.slug === body.product_slug);
-  if (!p) throw invalid({ product_id: ['Produit inconnu.'] });
-  const q = body.source_qr_code
-    ? d.qrs.find((x) => x.code === body.source_qr_code && x.product === p.id)
-    : undefined;
-  const e = record(body.event_type, {
-    visitor_id: visitor,
-    channel,
-    qr: q?.id ?? null,
-    box: q?.box ?? null,
-    product: p.id,
-    variant: body.variant_id ?? null,
-    quantity: body.quantity ?? null,
-  });
-  save();
-  return created({ id: e.id, recorded: true, attribution_applied: !!q, visitor_id: visitor });
 });
 route('POST', '/cart/validate', ({ body, customerId }) => {
   const items = validateLines(body?.items ?? []);
@@ -727,7 +696,7 @@ route('POST', '/orders', ({ body, visitor, channel, headers, customerId }) => {
   ).map((it, idx) => {
     const { p, v } = variantById(it.variant_id)!;
     let q = it.source_qr_code ? d.qrs.find((x) => x.code === it.source_qr_code) : undefined;
-    if (it.source_qr_code && (!q || q.product !== p.id)) {
+    if (it.source_qr_code && (!q || (q.product !== null && q.product !== p.id))) {
       warnings.push({ code: 'attribution_ignored', source_qr_code: it.source_qr_code });
       q = undefined;
     }
@@ -792,18 +761,6 @@ route('POST', '/orders', ({ body, visitor, channel, headers, customerId }) => {
   };
   d.orders.push(o);
   if (promo?.promo) promo.promo.usage_count += 1; // compteur incrémenté dans la même « transaction »
-  // Un événement order_created par source QR distincte (règle d’attribution par ligne).
-  for (const qrId of new Set(items.map((i) => i.source_qr_id))) {
-    const i = items.find((x) => x.source_qr_id === qrId)!;
-    record('order_created', {
-      visitor_id: visitor,
-      channel,
-      qr: qrId,
-      box: i.source_box_id,
-      product: i.product_id,
-      order: o.id,
-    });
-  }
   save();
   return created(publicOrder(o, true));
 });
@@ -844,6 +801,15 @@ function checkNewPassword(pw: unknown, email: string, field = 'new_password'): v
   if (errors.length) throw invalid({ [field]: errors });
 }
 
+function adminSession(admin: NonNullable<ReturnType<typeof findAdmin>>) {
+  const access = `demo-access-${uuidv4()}`;
+  const refresh = `demo-refresh-${uuidv4()}`;
+  adminTokens.set(access, admin.email);
+  load().refreshTokens.push(`${refresh}|${admin.email}`);
+  save();
+  return { access, refresh, access_expires_in: 1800, user: admin.user };
+}
+
 route('POST', '/admin/auth/login', ({ body }) => {
   const admin = findAdmin(
     String(body?.email ?? body?.username ?? '')
@@ -852,12 +818,7 @@ route('POST', '/admin/auth/login', ({ body }) => {
   );
   if (!admin || body?.password !== admin.password)
     throw fail(401, 'invalid_credentials', 'E-mail ou mot de passe incorrect.');
-  const access = `demo-access-${uuidv4()}`;
-  const refresh = `demo-refresh-${uuidv4()}`;
-  adminTokens.set(access, admin.email);
-  load().refreshTokens.push(`${refresh}|${admin.email}`);
-  save();
-  return { access, refresh, access_expires_in: 1800, user: admin.user };
+  return adminSession(admin);
 });
 route('POST', '/admin/auth/refresh', ({ body }) => {
   const d = load();
@@ -891,17 +852,16 @@ route(
   '/admin/auth/change-password',
   ({ body, adminEmail }) => {
     const admin = findAdmin(adminEmail)!;
-    if (body?.old_password !== admin.password)
-      throw invalid({ old_password: ['Votre ancien mot de passe est incorrect.'] });
-    if (body?.new_password === body?.old_password)
+    if (body?.current_password !== admin.password)
+      throw invalid({ current_password: ['Mot de passe actuel incorrect.'] });
+    if (body?.new_password === body?.current_password)
       throw invalid({
         new_password: ['Le nouveau mot de passe doit être différent de l’ancien.'],
       });
     checkNewPassword(body?.new_password, admin.email);
     admin.password = body.new_password;
     admin.user.must_change_password = false;
-    save();
-    return { status: 204, body: null };
+    return adminSession(admin);
   },
   true,
 );
@@ -1552,7 +1512,7 @@ const findQr = (id: string) => {
   if (!q) throw fail(404, 'not_found', 'QR introuvable.');
   return q;
 };
-const qrConflict = (box: number, product: number, except?: number) =>
+const qrConflict = (box: number, product: number | null, except?: number) =>
   load().qrs.some((o) => o.id !== except && o.box === box && o.product === product && o.is_active);
 const logQr = (id: number, action: string) => {
   const d = load();
@@ -1590,6 +1550,18 @@ route(
       notes: body.notes ?? '',
     };
     d.boxes.push(b);
+    const own: DemoQr = {
+      id: ++d.nextId,
+      code: code(rnd, 10),
+      box: b.id,
+      product: null,
+      is_active: true,
+      replaced_by: null,
+      note: '',
+      created_at: now(),
+    };
+    d.qrs.push(own);
+    logQr(own.id, 'qr.create');
     save();
     return created(boxOut(b.id));
   },
@@ -1650,15 +1622,16 @@ route(
   ({ body, base }) => {
     const d = load();
     if (!d.boxes.some((b) => b.id === body?.box_id)) throw invalid({ box_id: ['Box inconnue.'] });
-    if (!d.products.some((p) => p.id === body?.product_id))
+    const product: number | null = body?.product_id ?? null;
+    if (product !== null && !d.products.some((p) => p.id === product))
       throw invalid({ product_id: ['Produit inconnu.'] });
-    if (qrConflict(body.box_id, body.product_id))
+    if (qrConflict(body.box_id, product))
       throw fail(409, 'qr_conflict', 'Un QR actif existe déjà pour ce couple box–produit.');
     const q: DemoQr = {
       id: ++d.nextId,
       code: code(rnd, 10),
       box: body.box_id,
-      product: body.product_id,
+      product,
       is_active: true,
       replaced_by: null,
       note: body.note ?? '',
@@ -1728,6 +1701,8 @@ route(
   '/admin/qr-codes/:id/reassign',
   ({ params, body, base }) => {
     const q = findQr(params['id']);
+    if (q.product === null)
+      throw fail(409, 'qr_not_reassignable', 'Le QR d’une box ne se réaffecte pas.');
     const box = body?.box_id ?? q.box;
     const product = body?.product_id ?? q.product;
     if (qrConflict(box, product, q.id))
@@ -1758,39 +1733,73 @@ route(
   true,
 );
 
-// ---- admin : traçabilité et statistiques
+// ---- admin : traçabilité du personnel (exemples fictifs) et statistiques
+const demoActivity = () => {
+  const at = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const entry = (
+    id: number,
+    hours: number,
+    who: 'demo' | 'stock',
+    module: string,
+    action: string,
+    action_label: string,
+    object_repr: string,
+    changes: unknown[] = [],
+  ) => ({
+    id,
+    created_at: at(hours),
+    actor_id: who === 'demo' ? 1 : 2,
+    actor_name: who === 'demo' ? 'Compte Démo' : 'Nouvel Agent',
+    actor_email: who === 'demo' ? 'demo@exemple.ci' : 'nouveau@exemple.ci',
+    module,
+    action,
+    action_label,
+    object_type: '',
+    object_id: '',
+    object_repr,
+    changes,
+    ip_address: null,
+  });
+  return [
+    entry(4, 1, 'demo', 'Comptes du personnel', 'user.login', 'S’est connecté(e)', ''),
+    entry(3, 5, 'demo', 'Catalogue', 'product.update', 'A modifié le produit', 'Polo INP-HB', [
+      { field: 'price_xof', label: 'prix', before: '10000', after: '12000' },
+    ]),
+    entry(2, 26, 'stock', 'Commandes', 'order.status_change', 'A changé l’état', 'CMD-EXEMPLE', [
+      { field: 'status', label: 'état', before: 'En préparation', after: 'Prête au retrait' },
+    ]),
+    entry(1, 50, 'demo', 'Boxes et QR codes', 'box.create', 'A créé la box', 'BOX-ESTP-01'),
+  ];
+};
 route(
   'GET',
-  '/admin/tracking/events',
+  '/admin/audit',
   ({ q }) => {
-    const d = load();
-    let list = [...d.events]
-      .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
-      .filter((e) => inPeriod(e.occurred_at, q));
-    if (q.get('event_type')) list = list.filter((e) => e.event_type === q.get('event_type'));
-    if (q.get('channel')) list = list.filter((e) => e.channel === q.get('channel'));
-    if (q.get('box')) list = list.filter((e) => e.box === Number(q.get('box')));
-    if (q.get('product')) list = list.filter((e) => e.product === Number(q.get('product')));
-    if (q.get('qr'))
-      list = list.filter((e) => d.qrs.find((x) => x.id === e.qr)?.code === q.get('qr'));
+    const text = (q.get('search') ?? '').toLowerCase();
     return paginate(
-      list.map((e) => ({
-        ...e,
-        visitor_id: e.visitor_id.slice(0, 8),
-        qr: e.qr ? { code: d.qrs.find((x) => x.id === e.qr)?.code ?? '—' } : null,
-        box: e.box ? { code: d.boxes.find((b) => b.id === e.box)?.code ?? '—' } : null,
-        product: e.product
-          ? { id: e.product, name: d.products.find((p) => p.id === e.product)?.name ?? '—' }
-          : null,
-        variant: e.variant ? { id: e.variant, label: variantById(e.variant)?.v.label } : null,
-        order: e.order
-          ? { public_reference: d.orders.find((o) => o.id === e.order)?.public_reference ?? '—' }
-          : null,
-      })),
+      demoActivity().filter(
+        (e) =>
+          (!q.get('actor') || e.actor_id === Number(q.get('actor'))) &&
+          (!q.get('module') || e.module === q.get('module')) &&
+          inPeriod(e.created_at, q) &&
+          `${e.object_repr} ${e.actor_name}`.toLowerCase().includes(text),
+      ),
       q,
       50,
     );
   },
+  true,
+);
+route(
+  'GET',
+  '/admin/audit/options',
+  () => ({
+    actors: [
+      { id: 1, name: 'Compte Démo', role: 'Administrateur général' },
+      { id: 2, name: 'Nouvel Agent', role: 'Commandes et retraits' },
+    ],
+    modules: [...new Set(demoActivity().map((e) => e.module))].sort(),
+  }),
   true,
 );
 route(
@@ -1802,66 +1811,44 @@ route(
     const groupBy = q.get('group_by') === 'box_product' ? 'box_product' : 'box';
     const keys =
       groupBy === 'box'
-        ? d.boxes.map((box) => ({ box, product: undefined as DemoProduct | undefined }))
-        : d.qrs
-            .map((x) => ({
-              box: d.boxes.find((b) => b.id === x.box)!,
-              product: d.products.find((p) => p.id === x.product),
-            }))
-            .filter(
-              (v, i, a) =>
-                a.findIndex((w) => w.box.id === v.box.id && w.product?.id === v.product?.id) === i,
-            );
+        ? d.boxes.map((box) => ({ box, qr: undefined as DemoQr | undefined }))
+        : d.qrs.map((x) => ({ box: d.boxes.find((b) => b.id === x.box)!, qr: x }));
     const liveOrders = d.orders.filter(
       (o) => o.status !== 'cancelled' && inPeriod(o.created_at, q),
     );
     const rate = (a: number, b: number) => (b ? Math.round((a / b) * 10000) / 10000 : null);
-    const rows = keys.map(({ box, product }) => {
-      const E = evs.filter((e) => e.box === box.id && (!product || e.product === product.id));
-      const vis = (t: string) =>
-        new Set(E.filter((e) => e.event_type === t).map((e) => e.visitor_id)).size;
+    const rows = keys.map(({ box, qr }) => {
+      const E = evs.filter((e) => e.box === box.id && (!qr || e.qr === qr.id));
       const lines = liveOrders.flatMap((o) =>
         o.items
-          .filter((i) => i.source_box_id === box.id && (!product || i.product_id === product.id))
+          .filter((i) => i.source_box_id === box.id && (!qr || i.source_qr_id === qr.id))
           .map((i) => ({ ...i, o })),
       );
-      const uv = vis('qr_scan');
+      const uv = new Set(E.map((e) => e.visitor_id)).size;
       const ordersAttr = new Set(lines.map((l) => l.o.id)).size;
+      const product = d.products.find((p) => p.id === qr?.product);
       return {
         box: { id: box.id, code: box.code, label: box.label },
-        ...(product ? { product: { id: product.id, name: product.name } } : {}),
-        scans: E.filter((e) => e.event_type === 'qr_scan').length,
+        ...(qr ? { product: product ? { id: product.id, name: product.name } : null } : {}),
+        scans: E.length,
+        box_scans: E.filter((e) => e.product === null).length,
+        product_scans: E.filter((e) => e.product !== null).length,
         unique_visitors: uv,
-        product_views: E.filter((e) => e.event_type === 'product_view').length,
-        add_to_cart: E.filter((e) => e.event_type === 'add_to_cart').length,
         orders_attributed: ordersAttr,
         units_attributed: lines.reduce((n, l) => n + l.quantity, 0),
         order_value_attributed_xof: lines.reduce((n, l) => n + l.line_total_xof, 0),
         paid_revenue_xof: lines
           .filter((l) => l.o.payment_status === 'paid')
           .reduce((n, l) => n + l.line_total_xof, 0),
-        rates: {
-          scan_to_view: rate(vis('product_view'), uv),
-          view_to_cart: rate(vis('add_to_cart'), vis('product_view')),
-          scan_to_order: rate(ordersAttr, uv),
-        },
+        rates: { scan_to_order: rate(ordersAttr, uv) },
       };
     });
-    const sum = (
-      k:
-        | 'scans'
-        | 'unique_visitors'
-        | 'product_views'
-        | 'add_to_cart'
-        | 'orders_attributed'
-        | 'order_value_attributed_xof'
-        | 'paid_revenue_xof',
-    ) => rows.reduce((n, r) => n + r[k], 0);
     return {
       period: { date_from: q.get('date_from'), date_to: q.get('date_to') },
       group_by: groupBy,
       definitions: {
-        scans: 'Événements qr_scan des QR de la box (doublons de moins de 10 s filtrés).',
+        scans:
+          'Scans du QR de la box et des QR de ses articles (doublons de moins de 10 s filtrés).',
         unique_visitors: 'Identifiants de visite anonymes distincts ayant scanné un QR de la box.',
         order_value_attributed_xof:
           'Somme des lignes de commandes non annulées attribuées à la box. Ce n’est pas du chiffre d’affaires encaissé.',
@@ -1870,15 +1857,7 @@ route(
         scan_to_order: 'Commandes attribuées ÷ visiteurs uniques (— si aucun visiteur).',
       },
       results: rows,
-      totals: {
-        scans: sum('scans'),
-        unique_visitors: sum('unique_visitors'),
-        product_views: sum('product_views'),
-        add_to_cart: sum('add_to_cart'),
-        orders_attributed: sum('orders_attributed'),
-        order_value_attributed_xof: sum('order_value_attributed_xof'),
-        paid_revenue_xof: sum('paid_revenue_xof'),
-      },
+      totals: {},
     };
   },
   true,
@@ -1902,13 +1881,13 @@ route(
     const units = tally(
       live.flatMap((o) => o.items.map((i) => [i.product_name, i.quantity] as [string, number])),
     );
-    const views = tally(
-      d.events
-        .filter((e) => e.event_type === 'product_view' && inPeriod(e.occurred_at, q))
-        .map(
-          (e) => [d.products.find((p) => p.id === e.product)?.name ?? '—', 1] as [string, number],
-        ),
-    );
+    const scans = d.events.filter((e) => inPeriod(e.occurred_at, q));
+    // Profils fictifs : la démonstration n'a pas de vrais comptes en nombre suffisant.
+    const profiles: [string, string, boolean, number, number][] = [
+      ['student', 'Étudiant(e) INP-HB', true, 46, 9],
+      ['staff', 'Personnel INP-HB', true, 14, 2],
+      ['external', 'Externe à l’INP-HB', false, 20, 5],
+    ];
     const byCat = tally(
       live.flatMap((o) =>
         o.items.map(
@@ -1942,10 +1921,33 @@ route(
       orders_collected: os.filter((o) => o.status === 'collected').length,
       low_stock_variants: avail.filter((a) => a === 'low_stock').length,
       out_of_stock_variants: avail.filter((a) => a === 'out_of_stock').length,
-      scans: d.events.filter((e) => e.event_type === 'qr_scan' && inPeriod(e.occurred_at, q))
-        .length,
+      qr: {
+        scans: scans.length,
+        box_scans: scans.filter((e) => e.product === null).length,
+        product_scans: scans.filter((e) => e.product !== null).length,
+        unique_visitors: new Set(scans.map((e) => e.visitor_id)).size,
+        orders_attributed: live.filter((o) => o.items.some((i) => i.source_qr_id)).length,
+      },
+      customers: {
+        total: 80,
+        new: 16,
+        internal: 60,
+        external: 20,
+        by_affiliation: profiles.map(([affiliation, label, internal, total, fresh], i) => {
+          const mine = live.filter((_, n) => [0, 0, 1, 2][n % 4] === i);
+          return {
+            affiliation,
+            label,
+            internal,
+            total,
+            new: fresh,
+            orders: mine.length,
+            value_xof: mine.reduce((n, o) => n + o.total_xof, 0),
+          };
+        }),
+        orders_without_affiliation: 0,
+      },
       top_products_sold: units.slice(0, 5).map(([name, u]) => ({ name, units: u })),
-      top_products_viewed: views.slice(0, 5).map(([name, v]) => ({ name, views: v })),
       sales_by_category: byCat.map(([category, v]) => ({ category, value_xof: v })),
       sales_by_pickup_point: live.length
         ? [{ pickup_point: DEMO_PICKUP.name, orders: live.length, value_xof: value }]
@@ -1956,7 +1958,7 @@ route(
   true,
 );
 
-// Les fichiers CSV sont produits par le vrai backend : la démonstration le dit au lieu d'inventer un fichier.
+// Les fichiers Excel et CSV sont produits par le vrai backend : la démonstration le dit au lieu d'inventer un fichier.
 route(
   'GET',
   '/admin/exports/:file',
@@ -1964,7 +1966,7 @@ route(
     throw fail(
       503,
       'demo_unsupported',
-      'Les exports CSV ne sont pas disponibles en mode démonstration : ils sont produits par le serveur.',
+      'Les exports Excel et CSV ne sont pas disponibles en mode démonstration : ils sont produits par le serveur.',
     );
   },
   true,

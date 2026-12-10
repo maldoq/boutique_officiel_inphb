@@ -298,7 +298,7 @@ const DELIVERY_FLOW: typeof FLOW = [
     .timeline li {
       position: relative;
       display: grid;
-      grid-template-columns: 1.25rem 1fr;
+      grid-template-columns: 1.25rem minmax(0, 1fr);
       column-gap: 0.75rem;
       padding-bottom: 1rem;
       color: var(--muted);
@@ -392,8 +392,17 @@ const DELIVERY_FLOW: typeof FLOW = [
       font-size: var(--fs-lg);
     }
     @media (max-width: 760px) {
+      .track li {
+        gap: 0 0.375rem;
+      }
+      .track li > :first-child {
+        flex-basis: 100%;
+      }
+      .items li.line {
+        gap: 0.75rem;
+      }
       .grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
     }
   `,

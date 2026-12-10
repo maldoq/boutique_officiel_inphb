@@ -550,7 +550,7 @@ export function waiting(minutes: number | null): string {
           (retry)="loadCouriers()"
         >
           <div class="table-wrap">
-            <table class="table">
+            <table class="table fiches">
               <thead>
                 <tr>
                   <th>Livreur</th>
@@ -566,11 +566,11 @@ export function waiting(minutes: number | null): string {
               <tbody>
                 @for (r of couriers() ?? []; track r.id) {
                   <tr [class.dim]="!r.can_work">
-                    <td>
+                    <td data-label="Livreur">
                       <strong>{{ r.full_name }}</strong>
                       <span class="small muted d">{{ r.phone }} · {{ r.email }}</span>
                     </td>
-                    <td class="small">
+                    <td class="small" data-label="Type">
                       {{ r.kind === 'internal' ? 'Interne' : 'Externe' }}
                       <span class="muted d"
                         >{{ r.profile_type_label
@@ -578,10 +578,10 @@ export function waiting(minutes: number | null): string {
                         {{ r.vehicle_label }}</span
                       >
                     </td>
-                    <td class="small">
+                    <td class="small" data-label="Zones">
                       {{ r.zones.length ? zoneNames(r) : 'Toutes' }}
                     </td>
-                    <td class="small nowrap">
+                    <td class="small nowrap" data-label="Période">
                       @if (r.active_from || r.active_until) {
                         {{ r.active_from ? (r.active_from | frDate: false) : '…' }} →
                         {{ r.active_until ? (r.active_until | frDate: false) : '…' }}
@@ -589,12 +589,14 @@ export function waiting(minutes: number | null): string {
                         Sans limite
                       }
                     </td>
-                    <td class="r num">{{ r.open_deliveries }}/{{ r.max_active_deliveries }}</td>
-                    <td class="r num">
+                    <td class="r num" data-label="En cours">
+                      {{ r.open_deliveries }}/{{ r.max_active_deliveries }}
+                    </td>
+                    <td class="r num" data-label="Livrées">
                       {{ r.delivered_total }}
                       <span class="small muted">({{ r.delivered_today }} auj.)</span>
                     </td>
-                    <td>
+                    <td data-label="État">
                       <span
                         class="badge"
                         [class.badge-green]="r.can_work && r.is_available"
@@ -608,7 +610,7 @@ export function waiting(minutes: number | null): string {
                         }}</span
                       >
                     </td>
-                    <td class="nowrap r">
+                    <td class="act nowrap r">
                       <button type="button" class="link-btn small" (click)="showHistory(r)">
                         Courses
                       </button>
@@ -642,7 +644,7 @@ export function waiting(minutes: number | null): string {
               </button>
             </div>
             <div class="table-wrap">
-              <table class="table">
+              <table class="table fiches">
                 <thead>
                   <tr>
                     <th>Commande</th>
@@ -654,15 +656,17 @@ export function waiting(minutes: number | null): string {
                 <tbody>
                   @for (c of h.rows; track $index) {
                     <tr>
-                      <td>
+                      <td data-label="Commande">
                         <a [routerLink]="['/admin/orders', c.order_id]">{{ c.public_reference }}</a>
                       </td>
-                      <td class="small">{{ c.zone?.name }} — {{ destination(c) }}</td>
-                      <td class="small nowrap">
+                      <td class="small" data-label="Destination">
+                        {{ c.zone?.name }} — {{ destination(c) }}
+                      </td>
+                      <td class="small nowrap" data-label="Prise en charge">
                         {{ c.assignment?.assigned_at | frDate }}
                         <span class="muted d">{{ c.assignment?.mode_label }}</span>
                       </td>
-                      <td class="small">
+                      <td class="small" data-label="Issue">
                         @if (c.released_at) {
                           Rendue : {{ c.release_reason }}
                         } @else if (c.assignment?.completed_at) {
@@ -756,7 +760,7 @@ export function waiting(minutes: number | null): string {
             <section class="panel" [attr.aria-labelledby]="'z-' + kind.id">
               <h2 class="h2" [id]="'z-' + kind.id">{{ kind.label }}</h2>
               <div class="table-wrap">
-                <table class="table">
+                <table class="table fiches">
                   <thead>
                     <tr>
                       <th>Zone</th>
@@ -769,7 +773,7 @@ export function waiting(minutes: number | null): string {
                   <tbody>
                     @for (z of zonesOf(kind.id); track z.id) {
                       <tr [class.dim]="!z.is_active">
-                        <td>
+                        <td data-label="Zone">
                           <strong>{{ z.name }}</strong>
                           <span class="small muted d">{{ z.code }} · {{ z.description }}</span>
                           @if (z.kind === 'campus') {
@@ -805,7 +809,7 @@ export function waiting(minutes: number | null): string {
                             </div>
                           }
                         </td>
-                        <td class="r">
+                        <td class="r" data-label="Frais">
                           <input
                             class="input input-xs num r"
                             type="number"
@@ -817,7 +821,7 @@ export function waiting(minutes: number | null): string {
                             [attr.aria-label]="'Frais ' + z.name"
                           />
                         </td>
-                        <td class="nowrap">
+                        <td class="nowrap" data-label="Délai (jours)">
                           <input
                             class="input input-xs num"
                             type="number"
@@ -838,8 +842,8 @@ export function waiting(minutes: number | null): string {
                             [attr.aria-label]="'Délai maximal ' + z.name"
                           />
                         </td>
-                        <td class="r num">{{ z.couriers_count }}</td>
-                        <td>
+                        <td class="r num" data-label="Livreurs">{{ z.couriers_count }}</td>
+                        <td data-label="Active">
                           <input
                             type="checkbox"
                             [disabled]="!canManage()"
@@ -1184,6 +1188,36 @@ export function waiting(minutes: number | null): string {
     .add-zone {
       margin-top: 0.75rem;
       gap: 0.5rem;
+    }
+    @media (max-width: 900px) {
+      .add-place {
+        display: flex;
+        flex: 1 1 100%;
+      }
+      .add-place .input-xs {
+        flex: 1;
+        width: auto;
+        min-width: 0;
+      }
+      .tag {
+        padding: 0.375rem 0.75rem;
+      }
+      .toolbar {
+        gap: 0.5rem;
+      }
+      .live {
+        flex: 1 1 100%;
+      }
+      .toolbar .btn {
+        flex: 1;
+      }
+      .fiches .input-xs {
+        width: 5rem;
+        min-height: 40px;
+      }
+      .fiches td.nowrap .input-xs {
+        width: 3.25rem;
+      }
     }
   `,
 })

@@ -63,6 +63,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Par défaut, un fieldset refuse de devenir plus étroit que son contenu. */
+fieldset {
+  min-width: 0;
+}
+
 img {
   max-width: 100%;
   display: block;
@@ -167,6 +172,9 @@ a:hover {
   gap: 0.75rem;
   align-items: center;
   flex-wrap: wrap;
+}
+.row.nowrap {
+  flex-wrap: nowrap;
 }
 .row-between {
   display: flex;
@@ -283,6 +291,7 @@ a:hover {
 /* ---------- Champs ---------- */
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.375rem;
   align-content: start;
 }
@@ -682,4 +691,205 @@ dialog.modal[open] {
 .admin-ui main .field > label {
   font-weight: 600;
   font-size: var(--fs-sm);
+}
+
+/* ---------- Petits écrans ----------
+ * Tableaux « .fiches » : chaque ligne devient une fiche, chaque cellule porte le nom de sa colonne
+ * (attribut data-label). Aucune colonne ni bouton n'est caché hors de l'écran.
+ * - 1re cellule : titre de la fiche ; td.act : boutons ; td.large : toute la largeur ;
+ * - td.ph : photo à gauche du titre (tableau du catalogue). */
+@media (max-width: 900px) {
+  .table-wrap:has(> .fiches) {
+    overflow: visible;
+    border: 0;
+    background: none;
+    border-radius: 0;
+  }
+  .table.fiches,
+  .fiches > tbody,
+  .fiches > tfoot {
+    display: block;
+  }
+  .fiches > thead {
+    display: none;
+  }
+  .fiches > tbody {
+    display: grid;
+    gap: 0.625rem;
+  }
+  .fiches > tbody > tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.625rem 0.875rem;
+    padding: 0.875rem;
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+  }
+  .table.fiches > tbody > tr > td,
+  .admin-ui main .table.fiches > tbody > tr > td {
+    display: block;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .admin-ui main .table.fiches td a {
+    white-space: normal;
+  }
+  .fiches > tbody > tr > td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--muted);
+  }
+  .fiches > tbody > tr > td:first-child,
+  .fiches > tbody > tr > td.large,
+  .fiches > tbody > tr > td.act,
+  .fiches > tbody > tr > td[colspan] {
+    grid-column: 1 / -1;
+  }
+  .table.fiches > tbody > tr > td:first-child {
+    font-size: var(--fs-md);
+  }
+  .fiches > tbody > tr > td:first-child::before,
+  .fiches > tbody > tr > td.titre::before {
+    display: none;
+  }
+  /* Boutons de la ligne : vraies cibles pour le doigt (le « · » de séparation disparaît). */
+  .table.fiches > tbody > tr > td.act,
+  .admin-ui main .table.fiches > tbody > tr > td.act {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0 -0.25rem -0.25rem;
+    padding: 0.375rem 0 0;
+    border-top: 1px solid var(--line);
+    font-size: 0;
+  }
+  .fiches > tbody > tr > td.act:not(:has(*)) {
+    display: none !important;
+  }
+  .fiches td.act > * {
+    margin: 0.25rem;
+    font-size: var(--fs-sm);
+  }
+  .fiches td.act > .btn,
+  .fiches td.act > .link-btn {
+    flex: 1 1 auto;
+    min-height: 40px;
+    padding: 0.375rem 0.75rem;
+  }
+  .fiches td.act > .link-btn,
+  .fiches td.act > .btn-ghost {
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .fiches > tbody > tr:has(> td.ph) {
+    grid-template-columns: 48px repeat(2, minmax(0, 1fr));
+  }
+  .fiches > tbody > tr > td.ph {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+  }
+  .fiches > tbody > tr > td.ph ~ td.titre {
+    grid-column: 2 / -1;
+    grid-row: 1;
+    font-size: var(--fs-md);
+  }
+  .fiches > tfoot > tr {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 0.25rem 0;
+  }
+  .table.fiches > tfoot > tr > *,
+  .admin-ui main .table.fiches > tfoot > tr > * {
+    padding: 0;
+    border: 0;
+    background: none;
+    white-space: normal;
+    text-align: left;
+    font-size: var(--fs-sm);
+  }
+
+  .fiches > tbody > tr > td.vide {
+    display: none !important;
+  }
+  /* Sous 16 px, iOS agrandit toute la page dès qu'on touche le champ. */
+  input,
+  select,
+  textarea {
+    font-size: 1rem !important;
+  }
+  .badge {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .modal-body {
+    padding: 1.125rem;
+  }
+  .modal-actions > .btn {
+    flex: 1 1 auto;
+  }
+
+  /* Administration : filtres sur deux colonnes, champs de toute la largeur. */
+  .admin-ui main .filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    align-items: end;
+  }
+  .admin-ui main .filters > .grow,
+  .admin-ui main .filters > .btn,
+  .admin-ui main .filters > .link-btn {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .admin-ui main .filters .select,
+  .admin-ui main .filters .input {
+    width: 100%;
+    min-width: 0;
+    padding-inline: 0.625rem;
+  }
+  /* Champ seul sur sa ligne : il prend toute la largeur. */
+  .admin-ui main .filters > .field:nth-child(even):last-of-type {
+    grid-column: 1 / -1;
+  }
+  .admin-ui main .filters .btn {
+    min-height: 42px;
+  }
+  .admin-ui main .tabs {
+    margin-inline: -1rem;
+    padding-inline: 1rem;
+    scrollbar-width: none;
+  }
+  .admin-ui main .tabs button {
+    padding-inline: 0.75rem;
+  }
+  .admin-ui main .btn-sm {
+    min-height: 40px;
+  }
+}
+
+/* Tablette en hauteur : fiches sur quatre colonnes. */
+@media (min-width: 600px) and (max-width: 900px) {
+  .fiches > tbody > tr {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .fiches > tbody > tr:has(> td.ph) {
+    grid-template-columns: 48px repeat(4, minmax(0, 1fr));
+  }
+  .fiches td.act > .btn,
+  .fiches td.act > .link-btn {
+    flex: 0 1 auto;
+  }
 }

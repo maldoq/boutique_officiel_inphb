@@ -296,7 +296,7 @@ const MAX_COMMENT = 1000;
     .bar-btn {
       width: 100%;
       display: grid;
-      grid-template-columns: 2.5rem 1fr 2rem;
+      grid-template-columns: 2.5rem minmax(0, 1fr) 2rem;
       gap: 0.625rem;
       align-items: center;
       padding: 0.25rem 0.375rem;
@@ -452,7 +452,7 @@ const MAX_COMMENT = 1000;
     }
     @media (max-width: 760px) {
       .top {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
     }
   `,

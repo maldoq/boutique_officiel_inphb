@@ -242,7 +242,7 @@ export function addressSummary(a: AddressInput, placeName = ''): string {
     }
     .kinds {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       gap: 0.5rem;
     }
     .kind {
@@ -322,7 +322,7 @@ export function addressSummary(a: AddressInput, placeName = ''): string {
     }
     @media (max-width: 480px) {
       .kinds {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
     }
   `,

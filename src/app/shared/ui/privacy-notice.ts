@@ -17,9 +17,9 @@ import { PrivacyService } from '../../core/services/privacy.service';
             <h2 id="privacy-title">Vos données sur ce site</h2>
             <p>
               Pour savoir quelles vitrines du campus intéressent les visiteurs, ce site attribue à
-              votre navigateur un <strong>identifiant de visite anonyme</strong> et compte les
-              scans, consultations et ajouts au panier. Il ne sert ni à la publicité ni à vous
-              identifier. Aucun traceur tiers, aucun cookie publicitaire.
+              votre navigateur un <strong>identifiant de visite anonyme</strong> et compte les scans
+              de leurs QR codes. Il ne sert ni à la publicité ni à vous identifier. Aucun traceur
+              tiers, aucun cookie publicitaire.
             </p>
           </div>
           <div class="actions">
@@ -94,6 +94,33 @@ import { PrivacyService } from '../../core/services/privacy.service';
       }
       .actions .btn {
         flex: 1;
+      }
+    }
+    @media (max-width: 760px) {
+      .notice-bar {
+        padding-inline: 0.625rem;
+        padding-bottom: max(0.625rem, env(safe-area-inset-bottom));
+      }
+      .inner {
+        gap: 0.75rem;
+        padding: 0.75rem 0.875rem;
+      }
+      p {
+        font-size: var(--fs-xs);
+        line-height: 1.45;
+      }
+      .actions {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+      }
+      .actions .btn {
+        min-height: 42px;
+        padding-inline: 0.5rem;
+      }
+      .actions .link {
+        grid-column: 1 / -1;
+        justify-self: center;
+        padding: 0.25rem;
       }
     }
   `,

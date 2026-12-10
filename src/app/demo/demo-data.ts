@@ -69,7 +69,8 @@ export interface DemoQr {
   id: number;
   code: string;
   box: number;
-  product: number;
+  /** null : QR de la box, qui ouvre la boutique. */
+  product: number | null;
   is_active: boolean;
   replaced_by: { id: number; code: string } | null;
   note: string;
@@ -131,22 +132,13 @@ export interface DemoOrder {
 
 export interface DemoEvent {
   id: number;
-  event_type:
-    | 'qr_scan'
-    | 'product_view'
-    | 'add_to_cart'
-    | 'remove_from_cart'
-    | 'checkout_started'
-    | 'order_created';
+  event_type: 'qr_scan';
   occurred_at: string;
   visitor_id: string;
   channel: string;
   qr: number | null;
   box: number | null;
   product: number | null;
-  variant: number | null;
-  order: string | null;
-  quantity: number | null;
 }
 
 export interface DemoAdmin {
@@ -213,7 +205,7 @@ export interface DemoDb {
   refreshTokens: string[];
 }
 
-export const DEMO_DB_VERSION = 4;
+export const DEMO_DB_VERSION = 5;
 
 export const DEMO_ADMIN = {
   email: 'demo@exemple.ci',
@@ -223,7 +215,7 @@ export const DEMO_ADMIN = {
     email: 'demo@exemple.ci',
     first_name: 'Compte',
     last_name: 'Démo',
-    roles: ['RESPONSABLE_BOUTIQUE'],
+    roles: ['ADMIN_GENERAL'],
     must_change_password: false,
     capabilities: [
       'catalog.view',
@@ -235,7 +227,6 @@ export const DEMO_ADMIN = {
       'pickup.manage',
       'boxes.view',
       'boxes.manage',
-      'tracking.view',
       'analytics.view',
       'analytics.export',
       'promotions.manage',
@@ -590,7 +581,11 @@ const BOXES: DemoBox[] = [
 ];
 
 /** [code, box, produit] — le polo vert est exposé dans deux boxes, avec deux QR distincts. */
-const QRS: [string, number, number][] = [
+const QRS: [string, number, number | null][] = [
+  ['BOXCENTRE', 1, null],
+  ['BOXESA', 2, null],
+  ['BOXESTP', 3, null],
+  ['BOXSUD', 4, null],
   ['CENTREPOLO', 1, 1],
   ['CENTRESWEAT', 1, 5],
   ['CENTRECARN', 1, 11],
@@ -772,8 +767,7 @@ export function createDemoDb(now = Date.now()): DemoDb {
 }
 
 /**
- * Historique fictif cohérent : chaque commande attribuée découle d’un scan, d’une consultation
- * et d’un ajout au panier du même visiteur. Aucune commande n’est payée (paiement non activé).
+ * Historique fictif cohérent : chaque commande attribuée découle d’un scan du même visiteur. Aucune commande n’est payée (paiement non activé).
  */
 function simulateHistory(db: DemoDb, now: number): void {
   const rand = prng(20261025);
@@ -785,46 +779,27 @@ function simulateHistory(db: DemoDb, now: number): void {
     const scans = 2 + Math.floor(rand() * 5);
     for (let s = 0; s < scans; s++) {
       const qr = activeQrs[Math.floor(rand() * activeQrs.length)];
-      const product = db.products.find((p) => p.id === qr.product)!;
+      // QR de box : la commande éventuelle porte sur un article au choix de la boutique.
+      const product = db.products.find(
+        (p) => p.id === (qr.product ?? 1 + Math.floor(rand() * db.products.length)),
+      )!;
       const t0 = now - day * DAY - Math.floor(rand() * 9 * 3_600_000) - 3_600_000;
       const vis = visitor(rand);
       const channel = rand() < 0.55 ? 'android' : rand() < 0.7 ? 'web' : 'ios';
       const at = (min: number) => new Date(t0 + min * 60_000).toISOString();
-      const base = {
+      push({
+        event_type: 'qr_scan',
+        occurred_at: at(0),
         visitor_id: vis,
         channel,
         qr: qr.id,
         box: qr.box,
-        product: product.id,
-        order: null,
-      };
-      push({ ...base, event_type: 'qr_scan', occurred_at: at(0), variant: null, quantity: null });
-      if (rand() < 0.15) continue;
-      push({
-        ...base,
-        event_type: 'product_view',
-        occurred_at: at(0.2),
-        variant: null,
-        quantity: null,
+        product: qr.product,
       });
-      if (rand() < 0.55) continue;
+      if (rand() < 0.6) continue;
       const variant = product.variants.find((v) => v.stock_quantity > 0) ?? product.variants[0];
       const qty = rand() < 0.8 ? 1 : 2;
-      push({
-        ...base,
-        event_type: 'add_to_cart',
-        occurred_at: at(1.5),
-        variant: variant.id,
-        quantity: qty,
-      });
       if (rand() < 0.45 || product.is_coming_soon) continue;
-      push({
-        ...base,
-        event_type: 'checkout_started',
-        occurred_at: at(3),
-        variant: null,
-        quantity: null,
-      });
 
       const price = variant.price_xof ?? product.price_xof;
       const status =
@@ -896,14 +871,6 @@ function simulateHistory(db: DemoDb, now: number): void {
         })),
       };
       db.orders.push(order);
-      push({
-        ...base,
-        event_type: 'order_created',
-        occurred_at: created,
-        variant: null,
-        quantity: null,
-        order: id,
-      });
     }
   }
 }

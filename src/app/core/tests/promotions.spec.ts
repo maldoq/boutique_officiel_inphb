@@ -1,6 +1,6 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDemoDb, DemoDb } from '../../demo/demo-data';
 import { discountFor, evaluatePromo, offersFor, purchaseHistory } from '../../demo/demo-promotions';
 import { CustomerAuthService } from '../customer/customer-auth';
@@ -83,7 +83,14 @@ describe('Règles des codes promo', () => {
   });
 
   it('les avantages du client listent les codes membres et leur état', () => {
-    const states = Object.fromEntries(offersFor(db, CLIENT).map((o) => [o.code, o.state]));
+    // offersFor lit l'horloge : on la fige au jour du scénario (sinon RENTREE2026 expire après 45 jours).
+    vi.useFakeTimers({ toFake: ['Date'], now: at });
+    let states: Record<string, string>;
+    try {
+      states = Object.fromEntries(offersFor(db, CLIENT).map((o) => [o.code, o.state]));
+    } finally {
+      vi.useRealTimers();
+    }
     expect(states).toMatchObject({
       MEMBRE1000: 'available',
       FIDELE15: 'locked',
@@ -101,12 +108,9 @@ describe('Panier et code promo', () => {
     cart = TestBed.inject(CartStore);
     ctl = TestBed.inject(HttpTestingController);
   });
-  const flushTracking = () =>
-    ctl.match(`${BASE}/tracking/events/`).forEach((r) => r.flush({ recorded: true }));
 
   it('envoie le code à la validation et ne retient pour la commande qu’un code accepté', () => {
     cart.add(product(), variant(), 1);
-    flushTracking();
     ctl.match(`${BASE}/cart/validate/`).forEach((r) =>
       r.flush({
         items: [],
@@ -162,7 +166,6 @@ describe('Panier et code promo', () => {
       },
     });
     cart.add(product(), variant(), 1);
-    flushTracking();
     const req = ctl.match(`${BASE}/cart/validate/`).pop()!;
     expect(req.request.headers.get('Authorization')).toBe('Bearer C1');
   });

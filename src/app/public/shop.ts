@@ -406,7 +406,7 @@ function flattenCategories(cats: Category[], depth = 0): { cat: Category; depth:
     }
     .layout {
       display: grid;
-      grid-template-columns: 250px 1fr;
+      grid-template-columns: 250px minmax(0, 1fr);
       gap: 2rem;
       align-items: start;
     }
@@ -432,7 +432,7 @@ function flattenCategories(cats: Category[], depth = 0): { cat: Category; depth:
     }
     .price-row {
       display: grid;
-      grid-template-columns: 1fr auto 1fr;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
       gap: 0.5rem;
       align-items: center;
     }
@@ -461,7 +461,7 @@ function flattenCategories(cats: Category[], depth = 0): { cat: Category; depth:
     }
     @media (max-width: 860px) {
       .layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
       .filters-toggle,
       .close-m {
@@ -483,6 +483,24 @@ function flattenCategories(cats: Category[], depth = 0): { cat: Category; depth:
       }
       .sort {
         flex: 1;
+      }
+    }
+    @media (max-width: 640px) {
+      .grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.625rem;
+      }
+      .tools > .btn,
+      .sort,
+      .views button {
+        min-height: 42px;
+      }
+      .sort {
+        min-width: 0;
+        padding-inline: 0.625rem;
+      }
+      .pager {
+        gap: 0.5rem;
       }
     }
   `,

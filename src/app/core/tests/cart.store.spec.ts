@@ -43,24 +43,15 @@ describe('CartStore', () => {
     flushBackground();
   });
 
-  it('envoie add_to_cart avec le code QR source, jamais une box seule', () => {
+  it('n’envoie aucun événement de navigation', () => {
     cart.add(product(), variant(), 1, 'QRCENTRE', 'BOX-CENTRE-01');
-    const ev = http.expectOne(`${BASE}/tracking/events/`);
-    expect(ev.request.body).toMatchObject({
-      event_type: 'add_to_cart',
-      product_id: 3,
-      variant_id: 12,
-      quantity: 1,
-      source_qr_code: 'QRCENTRE',
-    });
-    expect(ev.request.body.box_code).toBeUndefined();
-    ev.flush({ recorded: true });
+    cart.remove(cart.lines()[0].key);
+    http.expectNone(`${BASE}/tracking/events/`);
     flushBackground();
   });
 
   it('valide auprès du serveur sans envoyer de total calculé côté client', () => {
     cart.add(product(), variant(), 2, 'QRCENTRE');
-    http.match(`${BASE}/tracking/events/`).forEach((r) => r.flush({ recorded: true }));
     const v = http.expectOne(`${BASE}/cart/validate/`);
     expect(v.request.body).toEqual({
       items: [
@@ -94,7 +85,6 @@ describe('CartStore', () => {
 
   it('ignore la réponse d’une validation devenue obsolète', () => {
     cart.add(product(), variant({ max_orderable_quantity: 10 }), 1);
-    http.match(`${BASE}/tracking/events/`).forEach((r) => r.flush({ recorded: true }));
     const first = http.expectOne(`${BASE}/cart/validate/`);
     cart.setQuantity(cart.lines()[0].key, 4);
     expect(first.cancelled).toBe(true);

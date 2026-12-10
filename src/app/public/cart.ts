@@ -173,7 +173,7 @@ import { PromoCodeBox } from '../shared/ui/promo-code-box';
     }
     .layout {
       display: grid;
-      grid-template-columns: 1fr 340px;
+      grid-template-columns: minmax(0, 1fr) 340px;
       gap: 2rem;
       align-items: start;
     }
@@ -185,7 +185,7 @@ import { PromoCodeBox } from '../shared/ui/promo-code-box';
     }
     .line {
       display: grid;
-      grid-template-columns: 88px 1fr auto;
+      grid-template-columns: 88px minmax(0, 1fr) auto;
       gap: 1rem;
       padding: 1rem 0;
       border-bottom: 1px solid var(--line);
@@ -270,22 +270,30 @@ import { PromoCodeBox } from '../shared/ui/promo-code-box';
     }
     @media (max-width: 860px) {
       .layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
       .summary {
         position: static;
       }
       .line {
-        grid-template-columns: 72px 1fr;
+        grid-template-columns: 72px minmax(0, 1fr);
       }
       .actions {
         grid-column: 1 / -1;
-        grid-template-columns: auto 1fr auto;
+        grid-template-columns: auto minmax(0, 1fr) auto;
         align-items: center;
         justify-items: stretch;
       }
       .line-total {
         text-align: right;
+      }
+    }
+    @media (max-width: 860px) {
+      .line {
+        gap: 0.75rem;
+      }
+      .remove {
+        padding: 0.5rem 0 0.5rem 0.25rem;
       }
     }
   `,

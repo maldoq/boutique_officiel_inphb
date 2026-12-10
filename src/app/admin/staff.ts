@@ -123,7 +123,7 @@ type StaffForm = StaffInput & { id?: number; email: string };
       (retry)="load()"
     >
       <div class="table-wrap">
-        <table class="table">
+        <table class="table fiches">
           <thead>
             <tr>
               <th>Membre</th>
@@ -136,7 +136,7 @@ type StaffForm = StaffInput & { id?: number; email: string };
           <tbody>
             @for (r of rows() ?? []; track r.id) {
               <tr [class.dim]="!r.is_active">
-                <td>
+                <td data-label="Membre">
                   <strong>{{ r.first_name }} {{ r.last_name }}</strong>
                   @if (r.id === me()) {
                     <span class="badge">Vous</span>
@@ -145,13 +145,13 @@ type StaffForm = StaffInput & { id?: number; email: string };
                     >{{ r.email }}{{ r.phone ? ' · ' + r.phone : '' }}</span
                   >
                 </td>
-                <td class="small">
+                <td class="small large" data-label="Rôles">
                   @if (r.is_superuser) {
                     <span class="badge badge-green">Super-utilisateur</span>
                   }
                   {{ r.role_labels.join(', ') || (r.is_superuser ? '' : 'Aucun rôle') }}
                 </td>
-                <td>
+                <td data-label="État">
                   <span
                     class="badge"
                     [class.badge-green]="r.is_active"
@@ -163,10 +163,10 @@ type StaffForm = StaffInput & { id?: number; email: string };
                     <span class="small muted d">Mot de passe temporaire</span>
                   }
                 </td>
-                <td class="small nowrap">
+                <td class="small nowrap" data-label="Dernière connexion">
                   {{ r.last_login ? (r.last_login | frDate) : 'Jamais' }}
                 </td>
-                <td class="nowrap r">
+                <td class="act nowrap r">
                   @if (editable(r)) {
                     <button type="button" class="link-btn small" (click)="startEdit(r)">
                       Modifier

@@ -204,30 +204,19 @@ export interface AppConfig {
 export interface QrAttribution {
   source_qr_code: string;
   source_box_code: string;
-  source_product_id: number;
+  /** null : QR de la box, valable pour tout article commandé ensuite. */
+  source_product_id: number | null;
   scanned_at: string;
 }
 
 export interface QrResolution {
   qr_code: string;
   box: { code: string; label: string; site: string };
-  product: { id: number; slug: string; name: string };
+  /** null : QR de la box, qui ouvre la boutique. */
+  product: { id: number; slug: string; name: string } | null;
   redirect_path: string;
   attribution: QrAttribution;
   visitor_id: string;
-}
-
-export type ClientEventType =
-  'product_view' | 'add_to_cart' | 'remove_from_cart' | 'checkout_started';
-
-export interface TrackingEventPayload {
-  event_type: ClientEventType;
-  product_id?: number;
-  product_slug?: string;
-  variant_id?: number;
-  quantity?: number;
-  source_qr_code?: string;
-  metadata?: { screen?: string; client_timestamp?: string; app_version?: string };
 }
 
 export interface CartValidationLineIn {

@@ -58,7 +58,7 @@ const SORTS = [
       (retry)="load()"
     >
       <div class="table-wrap">
-        <table class="table">
+        <table class="table fiches">
           <thead>
             <tr>
               <th>Civilité</th>
@@ -76,41 +76,43 @@ const SORTS = [
           <tbody>
             @for (c of list()?.results ?? []; track c.id) {
               <tr>
-                <td class="nowrap">
+                <td class="nowrap" data-label="Civilité">
                   @if (c.civility_label) {
                     {{ c.civility_label }}
                   } @else {
                     <span class="muted">—</span>
                   }
                 </td>
-                <td>
+                <td data-label="Nom">
                   <a [routerLink]="['/admin/clients', c.id]" class="name">{{
                     c.last_name || '—'
                   }}</a>
                 </td>
-                <td>
+                <td data-label="Prénom">
                   <a [routerLink]="['/admin/clients', c.id]" class="name">{{
                     c.first_name || '—'
                   }}</a>
                 </td>
-                <td class="small">
+                <td class="small large" data-label="E-mail">
                   <a [href]="'mailto:' + c.email" class="contact">{{ c.email }}</a>
                 </td>
-                <td class="small nowrap">
+                <td class="small nowrap" data-label="Téléphone">
                   @if (c.phone) {
                     <a [href]="'tel:' + c.phone" class="contact num">{{ c.phone }}</a>
                   } @else {
                     <span class="muted">—</span>
                   }
                 </td>
-                <td class="nowrap">{{ c.date_joined | frDate: false }}</td>
-                <td class="r num">
+                <td class="nowrap" data-label="Inscrit le">{{ c.date_joined | frDate: false }}</td>
+                <td class="r num" data-label="Commandes">
                   {{ c.orders_count }}
                   <span class="muted small">({{ c.collected_orders_count }} retirées)</span>
                 </td>
-                <td class="r num">{{ c.total_ordered_xof | xof }}</td>
-                <td class="r num">{{ c.savings_xof | xof }}</td>
-                <td class="nowrap">{{ c.last_order_at | frDate: false }}</td>
+                <td class="r num" data-label="Montant commandé">{{ c.total_ordered_xof | xof }}</td>
+                <td class="r num" data-label="Économies">{{ c.savings_xof | xof }}</td>
+                <td class="nowrap" data-label="Dernière commande">
+                  {{ c.last_order_at | frDate: false }}
+                </td>
               </tr>
             }
           </tbody>
@@ -177,6 +179,13 @@ const SORTS = [
       gap: 1rem;
       align-items: center;
       margin: 1rem 0;
+    }
+    @media (max-width: 900px) {
+      .fiches td:first-child {
+        color: var(--muted);
+        font-size: var(--fs-xs);
+        margin-bottom: -0.375rem;
+      }
     }
   `,
 })
@@ -445,7 +454,7 @@ const MONTHS = [
         <section class="panel">
           <h2 class="h2">Produits achetés</h2>
           <div class="table-wrap">
-            <table class="table">
+            <table class="table fiches">
               <thead>
                 <tr>
                   <th>Produit</th>
@@ -459,7 +468,7 @@ const MONTHS = [
               <tbody>
                 @for (p of h.products; track p.variant_id) {
                   <tr>
-                    <td>
+                    <td data-label="Produit">
                       <div class="prod">
                         <app-thumb [src]="p.image_url" [alt]="p.product_name" [size]="40" />
                         @if (auth.can('catalog.view')) {
@@ -471,11 +480,13 @@ const MONTHS = [
                         }
                       </div>
                     </td>
-                    <td>{{ p.variant_label }}</td>
-                    <td class="r num">{{ p.quantity }}</td>
-                    <td class="r num">{{ p.orders_count }}</td>
-                    <td class="r num">{{ p.total_xof | xof }}</td>
-                    <td class="nowrap">{{ p.last_purchased_at | frDate: false }}</td>
+                    <td data-label="Variante">{{ p.variant_label }}</td>
+                    <td class="r num" data-label="Quantité">{{ p.quantity }}</td>
+                    <td class="r num" data-label="Commandes">{{ p.orders_count }}</td>
+                    <td class="r num" data-label="Montant">{{ p.total_xof | xof }}</td>
+                    <td class="nowrap" data-label="Dernier achat">
+                      {{ p.last_purchased_at | frDate: false }}
+                    </td>
                   </tr>
                 } @empty {
                   <tr>
@@ -490,7 +501,7 @@ const MONTHS = [
         <section class="panel">
           <h2 class="h2">Commandes</h2>
           <div class="table-wrap">
-            <table class="table">
+            <table class="table fiches">
               <thead>
                 <tr>
                   <th>Référence</th>
@@ -505,21 +516,25 @@ const MONTHS = [
               <tbody>
                 @for (o of d.orders; track o.id) {
                   <tr>
-                    <td>
+                    <td data-label="Référence">
                       <a [routerLink]="['/admin/orders', o.id]" class="num">{{
                         o.public_reference
                       }}</a>
                     </td>
-                    <td><app-thumb-strip [items]="o.items" [max]="4" [size]="36" /></td>
-                    <td class="nowrap">{{ o.created_at | frDate }}</td>
-                    <td><app-order-status [status]="o.status" [label]="o.status_label" /></td>
-                    <td>
+                    <td data-label="Articles">
+                      <app-thumb-strip [items]="o.items" [max]="4" [size]="36" />
+                    </td>
+                    <td class="nowrap" data-label="Date">{{ o.created_at | frDate }}</td>
+                    <td data-label="Commande">
+                      <app-order-status [status]="o.status" [label]="o.status_label" />
+                    </td>
+                    <td data-label="Paiement">
                       <app-payment-status
                         [status]="o.payment_status"
                         [label]="o.payment_status_label"
                       />
                     </td>
-                    <td>
+                    <td data-label="Code promo">
                       @if (o.promo_code) {
                         <span class="num">{{ o.promo_code }}</span>
                         <span class="small muted">(− {{ o.discount_xof | xof }})</span>
@@ -527,7 +542,7 @@ const MONTHS = [
                         —
                       }
                     </td>
-                    <td class="r num">{{ o.total_xof | xof }}</td>
+                    <td class="r num" data-label="Total">{{ o.total_xof | xof }}</td>
                   </tr>
                 }
               </tbody>
@@ -636,7 +651,7 @@ const MONTHS = [
     }
     .facts div {
       display: grid;
-      grid-template-columns: minmax(8.5rem, 38%) 1fr;
+      grid-template-columns: minmax(8.5rem, 38%) minmax(0, 1fr);
       gap: 0.75rem;
       padding: 0.5rem 0;
       border-bottom: 1px solid var(--line);
@@ -692,6 +707,18 @@ const MONTHS = [
     }
     .addr-line {
       font-weight: 600;
+    }
+    @media (max-width: 640px) {
+      .kpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.625rem;
+      }
+      .kpi {
+        padding: 0.875rem;
+      }
+      .kpi strong {
+        font-size: clamp(1rem, 4.8vw, 1.375rem);
+      }
     }
   `,
 })

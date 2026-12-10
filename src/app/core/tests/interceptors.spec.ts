@@ -63,6 +63,25 @@ describe('adminAuthInterceptor', () => {
     });
   }
 
+  it('changement de mot de passe : envoie les champs attendus et garde la nouvelle session', () => {
+    login();
+    auth.changePassword('Provisoire-2026', 'Mon-Mot-2026!').subscribe();
+    const req = ctl.expectOne(`${BASE}/admin/auth/change-password/`);
+    expect(req.request.body).toEqual({
+      current_password: 'Provisoire-2026',
+      new_password: 'Mon-Mot-2026!',
+    });
+    req.flush({
+      access: 'A2',
+      refresh: 'R2',
+      user: { ...auth.user()!, must_change_password: false },
+    });
+    expect(auth.accessToken).toBe('A2');
+    expect(auth.mustChangePassword()).toBe(false);
+    auth.refresh().subscribe();
+    expect(ctl.expectOne(`${BASE}/admin/auth/refresh/`).request.body).toEqual({ refresh: 'R2' });
+  });
+
   it('ajoute le jeton Bearer aux routes admin et jamais aux routes publiques', () => {
     login();
     http.get(`${BASE}/admin/orders/`).subscribe();

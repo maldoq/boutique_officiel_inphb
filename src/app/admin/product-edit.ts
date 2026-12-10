@@ -24,9 +24,7 @@ import { XofPipe } from '../shared/ui/format';
 import { StateView } from '../shared/ui/state-view';
 import { Thumb } from '../shared/ui/thumb';
 import { ToastService } from '../shared/ui/toast';
-
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+import { PhotoUploader } from './photo-uploader';
 
 /** Prix barré strictement supérieur au prix (règle serveur, rappelée ici pour l'ergonomie). */
 function compareAtValidator(group: AbstractControl): ValidationErrors | null {
@@ -38,7 +36,7 @@ function compareAtValidator(group: AbstractControl): ValidationErrors | null {
 
 @Component({
   selector: 'app-admin-product-edit',
-  imports: [ReactiveFormsModule, RouterLink, XofPipe, StateView, Thumb],
+  imports: [ReactiveFormsModule, RouterLink, XofPipe, StateView, Thumb, PhotoUploader],
   template: `
     <p class="small"><a routerLink="/admin/products">← Catalogue</a></p>
     <app-state [loading]="loading()" [error]="loadError()" (retry)="load()">
@@ -300,7 +298,7 @@ function compareAtValidator(group: AbstractControl): ValidationErrors | null {
             }
           </div>
           <div class="table-wrap">
-            <table class="table">
+            <table class="table fiches">
               <thead>
                 <tr>
                   <th>Variante</th>
@@ -315,25 +313,27 @@ function compareAtValidator(group: AbstractControl): ValidationErrors | null {
               <tbody>
                 @for (v of variants(); track v.id) {
                   <tr>
-                    <td>
+                    <td data-label="Variante">
                       <strong>{{ v.label }}</strong>
                     </td>
-                    <td class="num">{{ v.sku }}</td>
-                    <td class="r num">
+                    <td class="num large" data-label="SKU">{{ v.sku }}</td>
+                    <td class="r num" data-label="Prix">
                       {{ v.effective_price_xof ?? v.price_xof ?? p.price_xof | xof }}
                     </td>
-                    <td class="r num">
+                    <td class="r num" data-label="Stock">
                       <strong [class.low]="isLow(v)">{{ v.stock_quantity }}</strong>
                     </td>
-                    <td class="r num">{{ v.low_stock_threshold ?? 'défaut' }}</td>
-                    <td>
+                    <td class="r num" data-label="Seuil">
+                      {{ v.low_stock_threshold ?? 'défaut' }}
+                    </td>
+                    <td data-label="État">
                       @if (v.is_active) {
                         <span class="badge badge-green">Active</span>
                       } @else {
                         <span class="badge badge-grey">Inactive</span>
                       }
                     </td>
-                    <td class="r nowrap">
+                    <td class="act r nowrap">
                       @if (auth.can('stock.manage')) {
                         <button type="button" class="btn btn-sm" (click)="openStock(v)">
                           Ajuster le stock
@@ -385,24 +385,11 @@ function compareAtValidator(group: AbstractControl): ValidationErrors | null {
             }
           </div>
           @if (canManage()) {
-            <form class="upload" (submit)="$event.preventDefault(); upload(file, alt.value)">
-              <div class="field">
-                <label for="file">Ajouter une photo</label
-                ><input #file id="file" type="file" accept="image/jpeg,image/png,image/webp" />
-              </div>
-              <div class="field grow">
-                <label for="alt">Description de la photo (accessibilité)</label
-                ><input #alt id="alt" class="input" maxlength="160" />
-              </div>
-              <button type="submit" class="btn btn-secondary btn-sm" [disabled]="uploading()">
-                @if (uploading()) {
-                  Envoi…
-                } @else {
-                  Téléverser
-                }
-              </button>
-            </form>
-            <p class="hint small muted">JPEG, PNG ou WebP, 5 Mo maximum.</p>
+            <app-photo-uploader
+              [productId]="product()!.id"
+              [hasPhotos]="images().length > 0"
+              (uploaded)="addImage($event)"
+            />
           }
         </section>
       }
@@ -562,6 +549,9 @@ function compareAtValidator(group: AbstractControl): ValidationErrors | null {
       font-size: var(--fs-lg);
       margin-bottom: 0.75rem;
     }
+    .table-wrap {
+      margin-top: 0.75rem;
+    }
     .panel {
       margin-bottom: 1.25rem;
     }
@@ -621,20 +611,52 @@ function compareAtValidator(group: AbstractControl): ValidationErrors | null {
     .danger {
       color: var(--danger);
     }
-    .upload {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.75rem;
-      align-items: flex-end;
-    }
-    .upload .grow {
-      flex: 1;
-      min-width: 200px;
-    }
     .seg {
       display: flex;
       gap: 1.5rem;
       flex-wrap: wrap;
+    }
+    @media (max-width: 640px) {
+      .images {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+        gap: 0.75rem;
+      }
+      .img {
+        width: auto;
+      }
+      .img img {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 1;
+      }
+      .img .row {
+        gap: 0;
+        justify-content: space-between;
+      }
+      .img .link-btn {
+        padding-block: 0.5rem;
+        font-size: var(--fs-xs);
+      }
+      .checks {
+        gap: 0.75rem;
+      }
+    }
+    @media (max-width: 900px) {
+      .fiches > tbody > tr {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .fiches td:first-child {
+        grid-column: 1 / 3;
+      }
+      .fiches td:nth-child(6) {
+        grid-row: 1;
+        grid-column: 3;
+        justify-self: end;
+      }
+      .fiches td:nth-child(6)::before {
+        display: none;
+      }
     }
   `,
 })
@@ -666,7 +688,6 @@ export class ProductEditPage {
     const list = this.images();
     return list.find((i) => i.is_main) ?? list[0] ?? null;
   });
-  protected uploading = signal(false);
   private submitted = signal(false);
   private saved = false;
 
@@ -995,37 +1016,11 @@ export class ProductEditPage {
   }
 
   // ---- Photos ----------------------------------------------------------------
-  protected upload(input: HTMLInputElement, alt: string): void {
-    const p = this.product();
-    const file = input.files?.[0];
-    if (!p || !file) {
-      this.toast.show('Choisissez une image.', 'info');
-      return;
-    }
-    if (!IMAGE_TYPES.includes(file.type)) {
-      this.toast.show('Format accepté : JPEG, PNG ou WebP.', 'error');
-      return;
-    }
-    if (file.size > MAX_IMAGE_BYTES) {
-      this.toast.show('Image trop lourde (5 Mo maximum).', 'error');
-      return;
-    }
-    this.uploading.set(true);
-    this.api.uploadImage(p.id, file, alt.trim(), this.images().length === 0).subscribe({
-      next: (img) => {
-        this.uploading.set(false);
-        input.value = '';
-        this.images.update((list) => [
-          ...list.map((i) => (img.is_main ? { ...i, is_main: false } : i)),
-          img,
-        ]);
-        this.toast.show('Photo ajoutée.');
-      },
-      error: (e: ApiError) => {
-        this.uploading.set(false);
-        this.toast.show(e.message, 'error');
-      },
-    });
+  protected addImage(img: AdminImage): void {
+    this.images.update((list) => [
+      ...list.map((i) => (img.is_main ? { ...i, is_main: false } : i)),
+      img,
+    ]);
   }
 
   protected setMain(img: AdminImage): void {

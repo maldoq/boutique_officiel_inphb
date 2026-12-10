@@ -154,7 +154,7 @@ export class AccountNav {
     }
     .offer {
       display: grid;
-      grid-template-columns: 110px 1fr auto;
+      grid-template-columns: 110px minmax(0, 1fr) auto;
       gap: 1rem;
       align-items: center;
       padding: 1rem;
@@ -211,7 +211,7 @@ export class AccountNav {
     }
     @media (max-width: 640px) {
       .offer {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
       .value {
         text-align: left;

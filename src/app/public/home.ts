@@ -330,12 +330,15 @@ const STEPS = [
         <div>
           <h2 id="app-title">L’application mobile Boutique INP-HB</h2>
           <p>
-            Toute la boutique dans votre poche : scannez une vitrine, commandez, puis suivez
-            votre commande jusqu’à votre chambre ou au point de retrait.
+            Toute la boutique dans votre poche : scannez une vitrine, commandez, puis suivez votre
+            commande jusqu’à votre chambre ou au point de retrait.
           </p>
           <ul class="perks">
             <li>Scanner intégré : le QR d’une vitrine ouvre aussitôt la fiche du produit</li>
-            <li>Retrait en boutique ou livraison sur le campus, à Yamoussoukro, Abidjan et à l’intérieur</li>
+            <li>
+              Retrait en boutique ou livraison sur le campus, à Yamoussoukro, Abidjan et à
+              l’intérieur
+            </li>
             <li>Paiement Wave, Orange Money, MTN ou Moov Money</li>
             <li>Suivi étape par étape, code de retrait en QR, appel du livreur</li>
             <li>Compte client : historique, fidélité, avantages et gestion de vos données</li>
@@ -375,7 +378,9 @@ const STEPS = [
               <small>Code à donner au livreur</small>
               <b>4 8 2 7</b>
             </div>
-            <div class="p-nav"><span></span><span></span><span class="on"></span><span></span><span></span></div>
+            <div class="p-nav">
+              <span></span><span></span><span class="on"></span><span></span><span></span>
+            </div>
           </div>
         </div>
       </div>
@@ -555,7 +560,7 @@ const STEPS = [
     .glass {
       position: relative;
       display: grid;
-      grid-template-columns: 1.3fr 1fr;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
       grid-template-rows: 1fr 1fr;
       gap: 0.75rem;
       aspect-ratio: 5 / 4;
@@ -658,7 +663,7 @@ const STEPS = [
       margin: 0;
       padding: 0;
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(5, minmax(0, 1fr));
     }
     .steps li {
       position: relative;
@@ -755,7 +760,7 @@ const STEPS = [
     }
     .store-info div {
       display: grid;
-      grid-template-columns: 6rem 1fr;
+      grid-template-columns: 6rem minmax(0, 1fr);
       gap: 0.75rem;
     }
     .store-info dt {
@@ -814,7 +819,7 @@ const STEPS = [
     }
     .app-grid {
       display: grid;
-      grid-template-columns: 1.4fr 1fr;
+      grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
       gap: 3rem;
       align-items: center;
       padding-block: clamp(2.5rem, 6vw, 4rem);
@@ -983,7 +988,9 @@ const STEPS = [
       width: 26px;
       border-radius: 7px;
       background: var(--green-soft);
-      box-shadow: inset 0 0 0 4px var(--green-soft), inset 0 0 0 7px var(--green);
+      box-shadow:
+        inset 0 0 0 4px var(--green-soft),
+        inset 0 0 0 7px var(--green);
     }
 
     @media (max-width: 900px) {
@@ -991,15 +998,15 @@ const STEPS = [
       .concept-grid,
       .store,
       .app-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
       .steps {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         gap: 1rem;
       }
       .steps li {
         display: grid;
-        grid-template-columns: 2.25rem 1fr;
+        grid-template-columns: 2.25rem minmax(0, 1fr);
         column-gap: 0.875rem;
         padding: 0;
       }
@@ -1047,6 +1054,41 @@ const STEPS = [
       }
       .motion {
         padding: 0.625rem;
+      }
+      .grid {
+        grid-auto-flow: column;
+        grid-template-columns: none;
+        grid-auto-columns: clamp(150px, 44%, 200px);
+        gap: 0.75rem;
+        margin-inline: -1rem;
+        padding: 0 1rem 0.5rem;
+        overflow-x: auto;
+        scroll-snap-type: x proximity;
+        scroll-padding-inline: 1rem;
+        scrollbar-width: none;
+      }
+      .grid > * {
+        scroll-snap-align: start;
+      }
+      .head {
+        flex-wrap: nowrap;
+      }
+      .head .link {
+        flex: none;
+      }
+      .tag {
+        display: grid;
+        gap: 0;
+        padding: 0.25rem 0.5rem;
+        inset: auto 0.375rem 0.375rem;
+        line-height: 1.3;
+      }
+      .glass {
+        aspect-ratio: 1;
+        padding: 0.625rem;
+      }
+      .store .row .btn {
+        flex: 1 1 100%;
       }
     }
   `,

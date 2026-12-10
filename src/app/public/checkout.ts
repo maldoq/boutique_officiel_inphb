@@ -24,11 +24,7 @@ import {
 } from '../core/customer/customer-auth';
 import { ToastService } from '../shared/ui/toast';
 import { environment } from '../../environments/environment';
-import {
-  AppConfigService,
-  OrderService,
-  TrackingService,
-} from '../core/services/public-api.service';
+import { AppConfigService, OrderService } from '../core/services/public-api.service';
 import { readString, writeJson, writeString } from '../core/util/storage';
 import { uuidv4 } from '../core/util/uuid';
 import { XofPipe } from '../shared/ui/format';
@@ -90,8 +86,8 @@ const FIELD_MAP: Record<string, string> = {
         @if (accountsEnabled()) {
           @if (customer.customer(); as c) {
             <p class="notice notice-success account-note">
-              Connecté en tant que <strong>{{ c.first_name }} {{ c.last_name }}</strong> : cette
-              commande sera ajoutée à <a routerLink="/commandes">vos commandes</a>.
+              Connecté en tant que <b>{{ c.first_name }} {{ c.last_name }}</b> : cette commande sera
+              ajoutée à <a routerLink="/commandes">vos commandes</a>.
             </p>
           } @else {
             <p class="notice account-note">
@@ -699,12 +695,13 @@ const FIELD_MAP: Record<string, string> = {
     }
     .layout {
       display: grid;
-      grid-template-columns: 1fr 360px;
+      grid-template-columns: minmax(0, 1fr) 360px;
       gap: 2rem;
       align-items: start;
     }
     .steps {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 1.25rem;
     }
     .h {
@@ -729,6 +726,7 @@ const FIELD_MAP: Record<string, string> = {
       padding: 0;
       margin: 0 0 1rem;
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 0.5rem;
     }
     .pickup {
@@ -1011,7 +1009,7 @@ const FIELD_MAP: Record<string, string> = {
     }
     @media (max-width: 900px) {
       .layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
       .summary {
         position: static;
@@ -1023,7 +1021,6 @@ export class CheckoutPage {
   protected cart = inject(CartStore);
   private orders = inject(OrderService);
   private configSvc = inject(AppConfigService);
-  private tracking = inject(TrackingService);
   private router = inject(Router);
   private fb = inject(FormBuilder);
   protected customer = inject(CustomerAuthService);
@@ -1155,21 +1152,6 @@ export class CheckoutPage {
           error: () => undefined, // facultatif : la saisie manuelle reste possible
         });
     });
-    // Événement checkout_started, attribué par produit et par source QR.
-    const seen = new Set<string>();
-    for (const l of this.cart.lines()) {
-      const k = `${l.product_id}|${l.source_qr_code ?? ''}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      this.tracking
-        .send({
-          event_type: 'checkout_started',
-          product_id: l.product_id,
-          source_qr_code: l.source_qr_code,
-          metadata: { screen: 'checkout' },
-        })
-        .subscribe();
-    }
     this.form.valueChanges.subscribe(() => this.serverErrors.set({}));
     this.form.controls.payment_phone.valueChanges.subscribe((v) => this.paymentPhoneValue.set(v));
     const f = this.form.controls;

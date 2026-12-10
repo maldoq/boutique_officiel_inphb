@@ -1,4 +1,13 @@
-import { Component, ElementRef, inject, input, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AdminApiService } from '../core/admin/admin-api.service';
@@ -38,20 +47,106 @@ const HISTORY_LABELS: Record<string, string> = {
           }
         </div>
 
+        <section class="panel own" aria-labelledby="own-t">
+          @if (boxQr(); as q) {
+            <div class="own-img" [class.off]="!q.is_active || !b.is_active">
+              @if (boxQrUrl()) {
+                <img [src]="boxQrUrl()" [alt]="'QR code de la box ' + b.code" />
+              } @else if (q.is_active) {
+                <span class="spinner" aria-hidden="true"></span>
+              } @else {
+                <span class="small muted">QR désactivé</span>
+              }
+            </div>
+            <div class="own-info">
+              <div class="row">
+                <h2 id="own-t" class="h2">QR code de la box</h2>
+                @if (q.is_active && b.is_active) {
+                  <span class="badge badge-green">Actif</span>
+                } @else {
+                  <span class="badge badge-grey">Inactif</span>
+                }
+              </div>
+              <p class="small">
+                À poser sur la vitrine. Une fois scanné, il ouvre la boutique, dans l’application si
+                elle est installée, sinon sur le site. Chaque scan est compté pour cette box.
+              </p>
+              <p class="scans">
+                <strong class="num">{{ q.scans_count }}</strong>
+                {{ q.scans_count > 1 ? 'scans' : 'scan' }}
+              </p>
+              <p class="small muted addr">
+                {{ q.public_url }}
+                <button type="button" class="link-btn small" (click)="copy(q.public_url)">
+                  Copier
+                </button>
+              </p>
+              <div class="own-actions">
+                @if (q.is_active) {
+                  <button type="button" class="btn btn-primary btn-sm" (click)="download(q, 'png')">
+                    Télécharger PNG
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    (click)="download(q, 'svg')"
+                  >
+                    Télécharger SVG
+                  </button>
+                }
+                <button type="button" class="btn btn-ghost btn-sm" (click)="showHistory(q)">
+                  Historique
+                </button>
+                @if (auth.can('boxes.manage')) {
+                  @if (q.is_active) {
+                    <button type="button" class="btn btn-ghost btn-sm" (click)="regenerate(q)">
+                      Régénérer
+                    </button>
+                    <button type="button" class="btn btn-danger btn-sm" (click)="deactivate(q)">
+                      Désactiver
+                    </button>
+                  } @else {
+                    <button type="button" class="btn btn-sm" (click)="activate(q)">
+                      Réactiver
+                    </button>
+                  }
+                }
+              </div>
+            </div>
+          } @else if (!qrLoading() && !qrError()) {
+            <div class="own-info">
+              <h2 id="own-t" class="h2">QR code de la box</h2>
+              <p class="small">Cette box n’a pas encore son propre QR code.</p>
+              @if (auth.can('boxes.manage')) {
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  [disabled]="busy()"
+                  (click)="createBoxQr()"
+                >
+                  Créer le QR de la box
+                </button>
+              }
+            </div>
+          } @else {
+            <p class="small muted">Chargement du QR de la box…</p>
+          }
+        </section>
+
         <div class="layout">
           <section class="panel">
             <div class="row-between">
-              <h2 class="h2">QR codes de la box</h2>
+              <h2 class="h2">QR codes des articles exposés</h2>
             </div>
             <app-state
               [loading]="qrLoading()"
               [error]="qrError()"
-              [empty]="qrs().length === 0"
-              emptyText="Aucun QR pour cette box. Associez un produit pour en créer un."
+              [empty]="articleQrs().length === 0"
+              emptyText="Aucun article exposé dans cette box. Associez un produit pour en créer un."
               (retry)="loadQrs()"
             >
               <div class="table-wrap">
-                <table class="table">
+                <table class="table fiches">
                   <thead>
                     <tr>
                       <th>Produit</th>
@@ -63,27 +158,27 @@ const HISTORY_LABELS: Record<string, string> = {
                     </tr>
                   </thead>
                   <tbody>
-                    @for (q of qrs(); track q.id) {
+                    @for (q of articleQrs(); track q.id) {
                       <tr [class.inactive]="!q.is_active">
-                        <td>
+                        <td data-label="Produit">
                           <span class="prod">
                             <app-thumb
-                              [src]="q.product.thumbnail_url"
-                              [alt]="q.product.name"
+                              [src]="q.product?.thumbnail_url"
+                              [alt]="targetName(q)"
                               [size]="44"
                             />
-                            <strong>{{ q.product.name }}</strong>
+                            <strong>{{ targetName(q) }}</strong>
                           </span>
                         </td>
-                        <td class="num">{{ q.code }}</td>
-                        <td class="url">
+                        <td class="num" data-label="Code">{{ q.code }}</td>
+                        <td class="url large" data-label="Adresse du QR">
                           <span class="small">{{ q.public_url }}</span>
                           <button type="button" class="link-btn small" (click)="copy(q.public_url)">
                             Copier
                           </button>
                         </td>
-                        <td class="r num">{{ q.scans_count }}</td>
-                        <td>
+                        <td class="r num" data-label="Scans">{{ q.scans_count }}</td>
+                        <td data-label="État">
                           @if (q.is_active) {
                             <span class="badge badge-green">Actif</span>
                           } @else if (q.replaced_by) {
@@ -92,7 +187,7 @@ const HISTORY_LABELS: Record<string, string> = {
                             <span class="badge badge-grey">Désactivé</span>
                           }
                         </td>
-                        <td class="r nowrap">
+                        <td class="act r nowrap">
                           <button type="button" class="btn btn-sm" (click)="showImage(q)">
                             Voir le QR
                           </button>
@@ -105,13 +200,15 @@ const HISTORY_LABELS: Record<string, string> = {
                           </button>
                           @if (auth.can('boxes.manage')) {
                             @if (q.is_active) {
-                              <button
-                                type="button"
-                                class="btn btn-sm btn-ghost"
-                                (click)="openReassign(q)"
-                              >
-                                Réaffecter
-                              </button>
+                              @if (q.product) {
+                                <button
+                                  type="button"
+                                  class="btn btn-sm btn-ghost"
+                                  (click)="openReassign(q)"
+                                >
+                                  Réaffecter
+                                </button>
+                              }
                               <button
                                 type="button"
                                 class="btn btn-sm btn-ghost"
@@ -206,7 +303,7 @@ const HISTORY_LABELS: Record<string, string> = {
     <dialog #imgDlg class="modal" aria-labelledby="qi" (close)="closeImage()">
       @if (imageQr(); as q) {
         <div class="modal-body center">
-          <h2 id="qi" class="h2">{{ q.product.name }} — {{ q.box.code }}</h2>
+          <h2 id="qi" class="h2">{{ targetName(q) }} — {{ q.box.code }}</h2>
           @if (imageUrl()) {
             <img [src]="imageUrl()" [alt]="'QR code ' + q.code" class="qr" />
           } @else if (imageError()) {
@@ -322,9 +419,56 @@ const HISTORY_LABELS: Record<string, string> = {
     .h2 {
       font-size: var(--fs-lg);
     }
+    .own {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.5rem;
+      align-items: center;
+      margin-bottom: 1.25rem;
+    }
+    .own-img {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 180px;
+      height: 180px;
+      padding: 0.5rem;
+      border: 1px solid var(--line);
+      border-radius: var(--r-md);
+      background: var(--white);
+    }
+    .own-img img {
+      width: 100%;
+      image-rendering: pixelated;
+    }
+    .own-img.off img {
+      opacity: 0.3;
+    }
+    .own-info {
+      flex: 1;
+      min-width: min(100%, 280px);
+      display: grid;
+      gap: 0.5rem;
+      justify-items: start;
+    }
+    .own-info .h2,
+    .own-info p {
+      margin: 0;
+    }
+    .scans strong {
+      font-size: var(--fs-xl);
+    }
+    .addr {
+      overflow-wrap: anywhere;
+    }
+    .own-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
     .layout {
       display: grid;
-      grid-template-columns: 1fr 300px;
+      grid-template-columns: minmax(0, 1fr) 280px;
       gap: 1.25rem;
       align-items: start;
     }
@@ -376,9 +520,9 @@ const HISTORY_LABELS: Record<string, string> = {
     .mt {
       margin-top: 1rem;
     }
-    @media (max-width: 1000px) {
+    @media (max-width: 1500px) {
       .layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
     }
   `,
@@ -398,6 +542,12 @@ export class BoxDetailPage {
   protected loading = signal(true);
   protected error = signal<ApiError | null>(null);
   protected qrs = signal<AdminQrCode[]>([]);
+  /** QR propre à la box (actif en priorité) ; les anciens, remplacés, restent dans le tableau. */
+  protected boxQr = computed(
+    () => this.qrs().find((q) => q.kind === 'box' && !q.replaced_by) ?? null,
+  );
+  protected articleQrs = computed(() => this.qrs().filter((q) => q.id !== this.boxQr()?.id));
+  protected boxQrUrl = signal<string | null>(null);
   protected qrLoading = signal(true);
   protected qrError = signal<ApiError | null>(null);
   protected products = signal<AdminProduct[]>([]);
@@ -423,6 +573,29 @@ export class BoxDetailPage {
     location_details: ['', Validators.maxLength(255)],
     notes: [''],
   });
+
+  constructor() {
+    // Le serveur refuse l'image d'un QR désactivé : elle ne doit pas être imprimée.
+    const image = computed(() => (this.boxQr()?.is_active ? this.boxQr()!.image_png_url : null));
+    effect((onCleanup) => {
+      const src = image();
+      if (!src) return;
+      let url: string | null = null;
+      const sub = this.api.qrImage(src).subscribe({
+        next: (blob) => this.boxQrUrl.set((url = URL.createObjectURL(blob))),
+        error: (e: ApiError) => this.toast.show(e.message, 'error'),
+      });
+      onCleanup(() => {
+        sub.unsubscribe();
+        this.boxQrUrl.set(null);
+        if (url) URL.revokeObjectURL(url);
+      });
+    });
+  }
+
+  protected targetName(q: AdminQrCode): string {
+    return q.product?.name ?? 'QR de la box';
+  }
 
   ngOnInit(): void {
     this.load();
@@ -516,6 +689,23 @@ export class BoxDetailPage {
       });
   }
 
+  protected createBoxQr(): void {
+    const b = this.box();
+    if (!b) return;
+    this.busy.set(true);
+    this.api.createQr({ box_id: b.id }).subscribe({
+      next: (q) => {
+        this.busy.set(false);
+        this.qrs.update((list) => [q, ...list]);
+        this.toast.show('QR de la box créé.');
+      },
+      error: (e: ApiError) => {
+        this.busy.set(false);
+        this.toast.show(e.message, 'error');
+      },
+    });
+  }
+
   private replace(updated: AdminQrCode): void {
     this.qrs.update((list) => list.map((q) => (q.id === updated.id ? updated : q)));
   }
@@ -542,7 +732,7 @@ export class BoxDetailPage {
       error: (e: ApiError) =>
         this.toast.show(
           e.code === 'qr_conflict'
-            ? 'Un autre QR est déjà actif pour ce produit dans cette box.'
+            ? 'Un autre QR équivalent est déjà actif dans cette box.'
             : e.message,
           'error',
         ),
@@ -571,7 +761,7 @@ export class BoxDetailPage {
   protected openReassign(q: AdminQrCode): void {
     this.reError.set(null);
     this.reBoxId = q.box.id;
-    this.reProductId = q.product.id;
+    this.reProductId = q.product?.id ?? null;
     this.reassignQr.set(q);
     queueMicrotask(() => this.reDlg()?.nativeElement.showModal());
   }
@@ -579,7 +769,7 @@ export class BoxDetailPage {
   protected submitReassign(q: AdminQrCode): void {
     const body: { box_id?: number; product_id?: number } = {};
     if (this.reBoxId && this.reBoxId !== q.box.id) body.box_id = this.reBoxId;
-    if (this.reProductId && this.reProductId !== q.product.id) body.product_id = this.reProductId;
+    if (this.reProductId && this.reProductId !== q.product?.id) body.product_id = this.reProductId;
     if (!Object.keys(body).length) {
       this.reDlg()?.nativeElement.close();
       return;
@@ -627,7 +817,7 @@ export class BoxDetailPage {
         next: (blob) => {
           const a = document.createElement('a');
           a.href = URL.createObjectURL(blob);
-          a.download = `QR-${q.box.code}-${q.product.slug}.${format}`;
+          a.download = `QR-${q.box.code}-${q.product?.slug ?? 'boutique'}.${format}`;
           a.click();
           setTimeout(() => URL.revokeObjectURL(a.href), 1000);
         },

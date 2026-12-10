@@ -5,35 +5,48 @@ export function isoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Période par défaut de l'API : 30 derniers jours, bornes incluses. */
-export function defaultPeriod(): { date_from: string; date_to: string } {
-  const to = new Date();
-  const from = new Date(to.getTime() - 29 * 86400000);
-  return { date_from: isoDate(from), date_to: isoDate(to) };
+const DAY_MS = 86400000;
+const PRESETS = [
+  { id: 'week', label: '1 semaine' },
+  { id: 'month', label: '1 mois' },
+  { id: 'year', label: '1 année' },
+] as const;
+type Preset = (typeof PRESETS)[number]['id'];
+
+/** Période glissante jusqu'à aujourd'hui inclus (1 mois le 8 décembre : du 9 novembre au 8 décembre). */
+export function presetPeriod(preset: Preset, today = new Date()): Period {
+  const [y, m, d] = [today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()];
+  const monthsBack = { week: 0, month: 1, year: 12 }[preset];
+  // Fin de mois : le 31 mars, « il y a un mois » est le 28 (ou 29) février, pas le 3 mars.
+  const lastDay = new Date(Date.UTC(y, m - monthsBack + 1, 0)).getUTCDate();
+  const start = monthsBack
+    ? Date.UTC(y, m - monthsBack, Math.min(d, lastDay)) + DAY_MS
+    : today.getTime() - 6 * DAY_MS;
+  return { date_from: isoDate(new Date(start)), date_to: isoDate(today) };
 }
+
+/** Un mois : période par défaut du tableau de bord. */
+export const defaultPeriod = (): Period => presetPeriod('month');
 
 export interface Period {
   date_from: string;
   date_to: string;
 }
 
-const DAY_MS = 86400000;
-const PRESETS = [7, 30, 90] as const;
-
-/** Sélecteur de période : 7 / 30 / 90 jours en un clic, dates libres dans un petit menu. */
+/** Sélecteur de période : 1 semaine, 1 mois ou 1 année en un clic, dates libres dans un petit menu. */
 @Component({
   selector: 'app-period',
   template: `
     <div class="period">
       <div class="seg" role="group" aria-label="Période">
-        @for (d of presets; track d) {
+        @for (p of presets; track p.id) {
           <button
             type="button"
-            [class.on]="active() === d"
-            [attr.aria-pressed]="active() === d"
-            (click)="last(d)"
+            [class.on]="active() === p.id"
+            [attr.aria-pressed]="active() === p.id"
+            (click)="last(p.id)"
           >
-            {{ d }} j
+            {{ p.label }}
           </button>
         }
         <button
@@ -161,6 +174,25 @@ const PRESETS = [7, 30, 90] as const;
       justify-content: flex-end;
       gap: 0.5rem;
     }
+    @media (max-width: 480px) {
+      :host {
+        display: block;
+        width: 100%;
+      }
+      .seg {
+        display: flex;
+      }
+      .seg button {
+        flex: 1 1 auto;
+        justify-content: center;
+        min-height: 40px;
+        padding-inline: 0.375rem;
+      }
+      .pop {
+        left: 0;
+        width: auto;
+      }
+    }
   `,
   host: {
     '(document:keydown.escape)': 'open.set(false)',
@@ -175,11 +207,13 @@ export class PeriodPicker {
   private host = inject(ElementRef<HTMLElement>);
 
   /** Préréglage correspondant à la période affichée, sinon « custom ». */
-  protected active = computed<number | 'custom'>(() => {
+  protected active = computed<Preset | 'custom'>(() => {
     const { date_from, date_to } = this.value();
-    if (date_to !== isoDate(new Date())) return 'custom';
-    const days = Math.round((Date.parse(date_to) - Date.parse(date_from)) / DAY_MS) + 1;
-    return (PRESETS as readonly number[]).includes(days) ? days : 'custom';
+    const match = PRESETS.find((p) => {
+      const period = presetPeriod(p.id);
+      return period.date_from === date_from && period.date_to === date_to;
+    });
+    return match?.id ?? 'custom';
   });
 
   protected range = computed(() => {
@@ -199,13 +233,9 @@ export class PeriodPicker {
     this.changed.emit({ date_from: from, date_to: to });
   }
 
-  protected last(days: number): void {
-    const to = new Date();
+  protected last(preset: Preset): void {
     this.open.set(false);
-    this.changed.emit({
-      date_from: isoDate(new Date(to.getTime() - (days - 1) * DAY_MS)),
-      date_to: isoDate(to),
-    });
+    this.changed.emit(presetPeriod(preset));
   }
 }
 
@@ -245,7 +275,7 @@ export interface BarItem {
     }
     li {
       display: grid;
-      grid-template-columns: minmax(130px, 1.6fr) 1.4fr auto;
+      grid-template-columns: minmax(130px, 1.6fr) minmax(0, 1.4fr) auto;
       gap: 0.75rem;
       align-items: center;
       font-size: var(--fs-sm);
@@ -278,15 +308,4 @@ export class Bars {
   readonly items = input.required<BarItem[]>();
   readonly emptyText = input('Aucune donnée sur la période.');
   protected max = computed(() => Math.max(0, ...this.items().map((i) => i.value)));
-}
-
-/** Libellé lisible pour un objet ou une chaîne renvoyée par l'API (box, produit, QR…). */
-export function refLabel(
-  v: unknown,
-  key: 'code' | 'name' | 'label' | 'public_reference' = 'code',
-): string {
-  if (v === null || v === undefined || v === '') return '—';
-  if (typeof v === 'string' || typeof v === 'number') return String(v);
-  const o = v as Record<string, unknown>;
-  return String(o[key] ?? o['code'] ?? o['name'] ?? o['label'] ?? '—');
 }

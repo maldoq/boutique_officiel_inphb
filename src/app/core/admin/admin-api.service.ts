@@ -18,7 +18,8 @@ import {
   AdminProduct,
   AdminProductInput,
   AdminQrCode,
-  AdminTrackingEvent,
+  ActivityEntry,
+  ActivityOptions,
   AdminVariant,
   AdminVariantInput,
   BoxPerformance,
@@ -203,7 +204,8 @@ export class AdminApiService {
       .get<Paginated<AdminQrCode>>(this.url('qr-codes/'), { params: toParams(query) })
       .pipe(normalize);
   }
-  createQr(body: { box_id: number; product_id: number; note?: string }): Observable<AdminQrCode> {
+  /** Sans product_id : QR de la box elle-même. */
+  createQr(body: { box_id: number; product_id?: number; note?: string }): Observable<AdminQrCode> {
     return this.http.post<AdminQrCode>(this.url('qr-codes/'), body).pipe(normalize);
   }
   qrAction(id: number, action: 'deactivate' | 'activate' | 'regenerate'): Observable<AdminQrCode> {
@@ -266,10 +268,13 @@ export class AdminApiService {
   }
 
   // ---- Traçabilité et statistiques -------------------------------------------
-  trackingEvents(query: Record<string, unknown>): Observable<Paginated<AdminTrackingEvent>> {
+  activity(query: Record<string, unknown>): Observable<Paginated<ActivityEntry>> {
     return this.http
-      .get<Paginated<AdminTrackingEvent>>(this.url('tracking/events/'), { params: toParams(query) })
+      .get<Paginated<ActivityEntry>>(this.url('audit/'), { params: toParams(query) })
       .pipe(normalize);
+  }
+  activityOptions(): Observable<ActivityOptions> {
+    return this.http.get<ActivityOptions>(this.url('audit/options/')).pipe(normalize);
   }
   dashboardSummary(query: { date_from?: string; date_to?: string }): Observable<DashboardSummary> {
     return this.http
@@ -282,22 +287,26 @@ export class AdminApiService {
       .pipe(normalize);
   }
 
-  // ---- Exports CSV (analytics.export) ----------------------------------------
+  // ---- Exports Excel / CSV (analytics.export) --------------------------------
   /**
-   * Fichier CSV produit par le serveur (séparateur « ; », UTF-8, prêt pour Excel).
+   * Fichier produit par le serveur : classeur Excel (.xlsx, par défaut) ou CSV (« ; », UTF-8).
    * Téléchargé en Blob : la route est protégée par JWT, un simple lien ne transmettrait pas le jeton.
    */
-  exportCsv(name: CsvExport, query: Record<string, unknown> = {}): Observable<CsvFile> {
+  exportFile(
+    name: ExportName,
+    format: ExportFormat = 'xlsx',
+    query: Record<string, unknown> = {},
+  ): Observable<ExportFile> {
     return this.http
-      .get(this.url(`exports/${name}.csv`), {
+      .get(this.url(`exports/${name}.${format}`), {
         params: toParams(query),
         responseType: 'blob',
         observe: 'response',
       })
       .pipe(
         map((r) => ({
-          blob: r.body ?? new Blob([], { type: 'text/csv' }),
-          filename: filenameFrom(r.headers.get('Content-Disposition')) ?? `${name}.csv`,
+          blob: r.body ?? new Blob([]),
+          filename: filenameFrom(r.headers.get('Content-Disposition')) ?? `${name}.${format}`,
         })),
         // En cas d'erreur, le corps JSON arrive lui aussi en Blob : on le relit pour garder le message.
         catchError((e) =>
@@ -422,8 +431,10 @@ export class AdminApiService {
   }
 }
 
-export type CsvExport = 'orders' | 'box-performance' | 'products' | 'stock-movements';
-export interface CsvFile {
+export type ExportName = 'orders' | 'box-performance' | 'products' | 'stock-movements';
+/** Excel (.xlsx) par défaut ; le CSV reste proposé pour les autres outils. */
+export type ExportFormat = 'xlsx' | 'csv';
+export interface ExportFile {
   blob: Blob;
   filename: string;
 }
@@ -449,7 +460,7 @@ async function withJsonError(e: unknown): Promise<unknown> {
 }
 
 /** Propose le fichier à l'enregistrement dans le navigateur. */
-export function saveFile({ blob, filename }: CsvFile): void {
+export function saveFile({ blob, filename }: ExportFile): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

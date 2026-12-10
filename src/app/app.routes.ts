@@ -35,7 +35,7 @@ export const routes: Routes = [
       { path: 'produit/:slug', redirectTo: 'produits/:slug' },
       {
         path: 'q/:code',
-        title: 'Ouverture du produit…',
+        title: 'Ouverture de la boutique…',
         loadComponent: () => import('./public/qr-landing').then((m) => m.QrLandingPage),
       },
       {

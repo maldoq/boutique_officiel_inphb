@@ -58,13 +58,15 @@ export class AdminAuthService {
       .post<LoginResponse>(`${this.base}/admin/auth/login/`, { email, password })
       .pipe(
         catchError((e) => throwError(() => toApiError(e))),
-        tap((r) => {
-          this.access = r.access;
-          writeString(REFRESH_KEY, r.refresh, 'session');
-          this.user.set(r.user);
-        }),
+        tap((r) => this.start(r)),
         map((r) => r.user),
       );
+  }
+
+  private start(r: LoginResponse): void {
+    this.access = r.access;
+    writeString(REFRESH_KEY, r.refresh, 'session');
+    this.user.set(r.user);
   }
 
   /** Renouvelle le jeton d'accès ; les appels simultanés partagent la même requête. */
@@ -120,12 +122,17 @@ export class AdminAuthService {
   /** Le compte doit choisir un nouveau mot de passe avant d'accéder aux modules (création par un administrateur). */
   readonly mustChangePassword = computed(() => this.user()?.must_change_password === true);
 
-  changePassword(old_password: string, new_password: string): Observable<void> {
+  /** Le serveur ferme toutes les sessions et renvoie la nouvelle, à conserver. */
+  changePassword(current_password: string, new_password: string): Observable<void> {
     return this.http
-      .post<void>(`${this.base}/admin/auth/change-password/`, { old_password, new_password })
+      .post<LoginResponse>(`${this.base}/admin/auth/change-password/`, {
+        current_password,
+        new_password,
+      })
       .pipe(
         catchError((e) => throwError(() => toApiError(e))),
-        tap(() => this.user.update((u) => (u ? { ...u, must_change_password: false } : u))),
+        tap((r) => this.start(r)),
+        map(() => undefined),
       );
   }
 

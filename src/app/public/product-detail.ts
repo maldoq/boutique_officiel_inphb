@@ -4,11 +4,7 @@ import { RouterLink } from '@angular/router';
 import { ApiError } from '../core/api/api-error';
 import { ProductDetail, ProductVariant, RatingSummary } from '../core/models/api.models';
 import { AttributionStore, CartStore } from '../core/services/cart.store';
-import {
-  AppConfigService,
-  CatalogService,
-  TrackingService,
-} from '../core/services/public-api.service';
+import { AppConfigService, CatalogService } from '../core/services/public-api.service';
 import { AvailabilityBadge } from '../shared/ui/availability-badge';
 import { XofPipe } from '../shared/ui/format';
 import { Stars, formatRating } from '../shared/ui/stars';
@@ -103,7 +99,10 @@ const OPTION_SOURCE: Record<OptionKey, 'sizes' | 'colors' | 'models'> = {
                       fill="currentColor"
                     />
                   </svg>
-                  Scanné dans la vitrine {{ src.box_label || src.source_box_code }}
+                  {{
+                    src.source_product_id ? 'Scanné dans la vitrine' : 'Vous venez de la vitrine'
+                  }}
+                  {{ src.box_label || src.source_box_code }}
                 </p>
               }
               <h1 id="p-title" class="name">{{ p.name }}</h1>
@@ -463,7 +462,7 @@ const OPTION_SOURCE: Record<OptionKey, 'sizes' | 'colors' | 'models'> = {
     }
     .rel-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr));
       gap: 1rem;
     }
     .rel {
@@ -489,10 +488,39 @@ const OPTION_SOURCE: Record<OptionKey, 'sizes' | 'colors' | 'models'> = {
     }
     @media (max-width: 860px) {
       .layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
       .gallery {
         position: static;
+      }
+    }
+    @media (max-width: 640px) {
+      .crumbs {
+        margin-bottom: 0.75rem;
+      }
+      .thumb {
+        width: 60px;
+      }
+      .thumbs {
+        margin-inline: -1rem;
+        padding-inline: 1rem;
+        scrollbar-width: none;
+      }
+      .buy {
+        padding: 1rem;
+        margin-top: 1rem;
+      }
+      .lead {
+        font-size: var(--fs-md);
+      }
+      .add {
+        font-size: var(--fs-sm);
+        white-space: nowrap;
+        min-width: 0;
+        padding-inline: 0.75rem;
+      }
+      .related {
+        margin-top: 2.5rem;
       }
     }
   `,
@@ -503,7 +531,6 @@ export class ProductDetailPage {
   readonly src = input<string | undefined>();
 
   private catalog = inject(CatalogService);
-  private tracking = inject(TrackingService);
   private attribution = inject(AttributionStore);
   protected cart = inject(CartStore);
   private toast = inject(ToastService);
@@ -524,7 +551,6 @@ export class ProductDetailPage {
   protected rating = signal<RatingSummary | null>(null);
   protected reviewsOn = computed(() => this.config.current()?.features.reviews === true);
   protected fmt = formatRating;
-  private viewedSlug: string | null = null;
 
   protected currentImage = computed(() => this.product()?.images[this.imageIndex()] ?? null);
   protected paragraphs = computed(() =>
@@ -607,17 +633,6 @@ export class ProductDetailPage {
           name: 'description',
           content: p.seo?.description || p.short_description,
         });
-        if (this.viewedSlug !== slug) {
-          this.viewedSlug = slug;
-          this.tracking
-            .send({
-              event_type: 'product_view',
-              product_id: p.id,
-              source_qr_code: this.attribution.codeFor(p.id, this.src()),
-              metadata: { screen: 'product_detail' },
-            })
-            .subscribe();
-        }
       },
       error: (e: ApiError) => {
         this.error.set(e);

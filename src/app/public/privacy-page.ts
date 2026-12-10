@@ -30,10 +30,10 @@ import { ToastService } from '../shared/ui/toast';
       <section class="panel choice" aria-labelledby="choix">
         <h2 id="choix">Mesure d’audience des vitrines</h2>
         <p>
-          Quand elle est active, votre navigateur envoie un identifiant de visite anonyme avec
-          chaque requête, ainsi que les consultations de produits, ajouts et retraits du panier et
-          débuts de commande. La Boutique sait ainsi combien de visiteurs différents chaque vitrine
-          attire et combien de commandes elle génère.
+          Seuls les scans des QR codes des vitrines sont enregistrés : vos consultations de pages et
+          votre panier ne le sont pas. Quand la mesure est active, un identifiant de visite anonyme
+          accompagne chaque requête. La Boutique sait ainsi combien de visiteurs différents chaque
+          vitrine attire et combien de commandes elle génère.
         </p>
         <label class="switch">
           <input
@@ -51,10 +51,10 @@ import { ToastService } from '../shared/ui/toast';
           <p class="small muted">Dernier choix enregistré le {{ privacy.updatedAt() | frDate }}.</p>
         }
         <p class="small muted">
-          Mesure désactivée : aucun identifiant ni événement de navigation n’est envoyé. Ouvrir un
-          QR code reste compté une fois par le serveur (c’est ce qui ouvre la fiche du produit),
-          sans pouvoir être relié à vos autres visites. Ce réglage concerne ce navigateur ;
-          l’application mobile a le sien.
+          Mesure désactivée : aucun identifiant n’est envoyé. Ouvrir un QR code reste compté une
+          fois par le serveur (c’est ce qui ouvre la boutique ou la fiche du produit), sans pouvoir
+          être relié à vos autres visites. Ce réglage concerne ce navigateur ; l’application mobile
+          a le sien.
         </p>
       </section>
 
@@ -65,7 +65,7 @@ import { ToastService } from '../shared/ui/toast';
           et ne sont lus que par ce site.
         </p>
         <div class="table-wrap">
-          <table class="table">
+          <table class="table fiches">
             <thead>
               <tr>
                 <th scope="col">Élément</th>
@@ -75,29 +75,33 @@ import { ToastService } from '../shared/ui/toast';
             </thead>
             <tbody>
               <tr>
-                <td>Identifiant de visite anonyme</td>
-                <td>Mesure des vitrines, lien entre un scan et une commande</td>
-                <td>Jusqu’à ce que vous le renouveliez ou l’effaciez</td>
+                <td data-label="Élément">Identifiant de visite anonyme</td>
+                <td data-label="Utilité">
+                  Mesure des vitrines, lien entre un scan et une commande
+                </td>
+                <td data-label="Durée">Jusqu’à ce que vous le renouveliez ou l’effaciez</td>
               </tr>
               <tr>
-                <td>Panier</td>
-                <td>Retrouver vos articles d’une visite à l’autre</td>
-                <td>Jusqu’à la commande ou à l’effacement</td>
+                <td data-label="Élément">Panier</td>
+                <td data-label="Utilité">Retrouver vos articles d’une visite à l’autre</td>
+                <td data-label="Durée">Jusqu’à la commande ou à l’effacement</td>
               </tr>
               <tr>
-                <td>Vitrine scannée, dernière commande</td>
-                <td>Attribuer l’achat à la bonne vitrine, afficher la confirmation</td>
-                <td>Fermeture de l’onglet</td>
+                <td data-label="Élément">Vitrine scannée, dernière commande</td>
+                <td data-label="Utilité">
+                  Attribuer l’achat à la bonne vitrine, afficher la confirmation
+                </td>
+                <td data-label="Durée">Fermeture de l’onglet</td>
               </tr>
               <tr>
-                <td>Session de compte client</td>
-                <td>Rester connecté à votre espace</td>
-                <td>Jusqu’à la déconnexion</td>
+                <td data-label="Élément">Session de compte client</td>
+                <td data-label="Utilité">Rester connecté à votre espace</td>
+                <td data-label="Durée">Jusqu’à la déconnexion</td>
               </tr>
               <tr>
-                <td>Vos choix de confidentialité</td>
-                <td>Mémoriser ce réglage</td>
-                <td>Jusqu’à l’effacement</td>
+                <td data-label="Élément">Vos choix de confidentialité</td>
+                <td data-label="Utilité">Mémoriser ce réglage</td>
+                <td data-label="Durée">Jusqu’à l’effacement</td>
               </tr>
             </tbody>
           </table>
@@ -112,11 +116,10 @@ import { ToastService } from '../shared/ui/toast';
         <h2 id="sent">Ce qui est transmis à la Boutique</h2>
         <dl class="facts">
           <div>
-            <dt>Événements de visite</dt>
+            <dt>Scans de QR code</dt>
             <dd>
-              Type d’événement (scan, consultation, ajout au panier, commande), produit, vitrine,
-              canal (web ou application) et heure, associés à l’identifiant anonyme. Ni nom ni
-              téléphone. Le personnel ne voit que les 8 premiers caractères de l’identifiant.
+              Vitrine, article éventuel, canal (web ou application) et heure, associés à
+              l’identifiant anonyme. Ni nom ni téléphone. Le personnel ne voit que des totaux.
               Conservation prévue de 730 jours par défaut, durée fixée par l’INP-HB.
             </dd>
           </div>

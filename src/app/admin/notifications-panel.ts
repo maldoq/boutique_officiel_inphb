@@ -157,7 +157,7 @@ const PROMPT_KEY = 'admin.push.prompt-dismissed';
     @if (showPrompt()) {
       <div class="prompt" role="status">
         <app-icon name="bell" />
-        <span>Soyez prévenu des ruptures de stock sur cet ordinateur, même onglet fermé.</span>
+        <span>Soyez prévenu des ruptures de stock sur cet appareil, même onglet fermé.</span>
         <button type="button" class="btn btn-sm btn-primary" (click)="switchPush()">Activer</button>
         <button type="button" class="btn btn-sm btn-ghost" (click)="dismissPrompt()">
           Plus tard
@@ -323,6 +323,35 @@ const PROMPT_KEY = 'admin.push.prompt-dismissed';
     }
     .prompt app-icon {
       color: var(--green);
+    }
+    @media (max-width: 640px) {
+      .prompt {
+        left: 0.625rem;
+        right: 0.625rem;
+        bottom: max(0.625rem, env(safe-area-inset-bottom));
+        max-width: none;
+        padding: 0.75rem;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+      }
+      .prompt > span {
+        grid-column: 2 / -1;
+      }
+      .prompt .btn {
+        min-height: 40px;
+      }
+      .prompt .btn-primary {
+        grid-column: 1 / 3;
+      }
+      .panel-pop {
+        position: fixed;
+        top: 3.75rem;
+        left: 0.625rem;
+        right: 0.625rem;
+        width: auto;
+        max-height: calc(100dvh - 4.5rem);
+        overflow-y: auto;
+      }
     }
   `,
   host: {

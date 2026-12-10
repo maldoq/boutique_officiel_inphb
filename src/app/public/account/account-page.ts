@@ -396,6 +396,7 @@ const TABS: { id: Tab; label: string }[] = [
     }
     .section {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 0.875rem;
       max-width: 760px;
     }
@@ -430,6 +431,16 @@ const TABS: { id: Tab; label: string }[] = [
     }
     p {
       margin: 0;
+    }
+    @media (max-width: 640px) {
+      .tabs {
+        margin-inline: -1rem;
+        padding-inline: 1rem;
+        scrollbar-width: none;
+      }
+      .tabs a {
+        padding-inline: 0.75rem;
+      }
     }
   `,
 })

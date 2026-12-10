@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Params, Router, RouterLink } from '@angular/router';
 import { BehaviorSubject, catchError, combineLatest, of, switchMap, tap } from 'rxjs';
-import { AdminApiService, saveFile } from '../core/admin/admin-api.service';
+import { AdminApiService, ExportFormat, saveFile } from '../core/admin/admin-api.service';
 import { AdminAuthService } from '../core/admin/admin-auth';
 import { ApiError } from '../core/api/api-error';
 import { AdminOrder, AdminOrderList } from '../core/models/admin.models';
@@ -131,15 +131,27 @@ export function customerName(o: AdminOrder): string {
       </div>
       <button class="btn btn-secondary btn-sm" type="submit">Filtrer</button>
       @if (canExport()) {
-        <button
-          class="btn btn-sm"
-          type="button"
-          [disabled]="exporting()"
-          (click)="exportCsv()"
-          title="Commandes correspondant aux filtres, au format CSV (Excel)"
-        >
-          {{ exporting() ? 'Export en cours…' : 'Exporter (CSV)' }}
-        </button>
+        <div class="export" role="group" aria-label="Exporter les commandes filtrées">
+          <button
+            class="btn btn-sm"
+            type="button"
+            [disabled]="exporting()"
+            (click)="exportFile('xlsx')"
+            title="Commandes correspondant aux filtres, en classeur Excel"
+          >
+            {{ exporting() ? 'Export en cours…' : 'Exporter (Excel)' }}
+          </button>
+          <button
+            class="btn btn-sm csv"
+            type="button"
+            [disabled]="exporting()"
+            (click)="exportFile('csv')"
+            title="Mêmes commandes, au format CSV"
+            aria-label="Exporter en CSV"
+          >
+            CSV
+          </button>
+        </div>
       }
     </form>
 
@@ -151,7 +163,7 @@ export function customerName(o: AdminOrder): string {
       (retry)="reload()"
     >
       <div class="table-wrap">
-        <table class="table">
+        <table class="table fiches">
           <thead>
             <tr>
               <th>Référence</th>
@@ -168,24 +180,30 @@ export function customerName(o: AdminOrder): string {
           <tbody>
             @for (o of list()?.results ?? []; track o.id) {
               <tr>
-                <td>
+                <td data-label="Référence">
                   <a [routerLink]="['/admin/orders', o.id]" class="num"
                     ><strong>{{ o.public_reference }}</strong></a
                   >
                 </td>
-                <td>
+                <td data-label="Articles">
                   <a [routerLink]="['/admin/orders', o.id]" class="thumbs" tabindex="-1">
                     <app-thumb-strip [items]="o.items_preview" [max]="3" [size]="40" />
                   </a>
                   <span class="small muted">{{ o.items_count }} unité(s)</span>
                 </td>
-                <td class="nowrap">{{ o.created_at | frDate }}</td>
-                <td>{{ name(o) }}</td>
-                <td>{{ o.pickup_point?.name ?? '—' }}</td>
-                <td>{{ o.source_box?.code ?? '—' }}</td>
-                <td class="r num">{{ o.total_xof | xof }}</td>
-                <td><app-order-status [status]="o.status" [label]="o.status_label" /></td>
-                <td>
+                <td class="nowrap" data-label="Date">{{ o.created_at | frDate }}</td>
+                <td data-label="Client">{{ name(o) }}</td>
+                <td [class.vide]="!o.pickup_point" data-label="Retrait">
+                  {{ o.pickup_point?.name ?? '—' }}
+                </td>
+                <td [class.vide]="!o.source_box" data-label="Source">
+                  {{ o.source_box?.code ?? '—' }}
+                </td>
+                <td class="r num" data-label="Total">{{ o.total_xof | xof }}</td>
+                <td data-label="Commande">
+                  <app-order-status [status]="o.status" [label]="o.status_label" />
+                </td>
+                <td data-label="Paiement">
                   <app-payment-status
                     [status]="o.payment_status"
                     [label]="o.payment_status_label"
@@ -288,6 +306,32 @@ export function customerName(o: AdminOrder): string {
     .filters .select {
       min-height: 40px;
     }
+    .export {
+      display: inline-flex;
+    }
+    .export .btn {
+      white-space: nowrap;
+    }
+    @media (max-width: 900px) {
+      .export {
+        grid-column: 1 / -1;
+        display: flex;
+        width: 100%;
+      }
+      .export .btn:first-child {
+        flex: 1;
+      }
+    }
+    .export .btn:first-child {
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+    .export .csv {
+      border-top-left-radius: 0;
+      border-bottom-left-radius: 0;
+      margin-left: -1px;
+      font-weight: 600;
+    }
     .pager {
       display: flex;
       justify-content: center;
@@ -357,10 +401,10 @@ export class OrdersPage {
   }
 
   /** Exporte toutes les commandes des filtres actifs (sans pagination). */
-  protected exportCsv(): void {
+  protected exportFile(format: ExportFormat): void {
     const { page: _page, ...filters } = this.params();
     this.exporting.set(true);
-    this.api.exportCsv('orders', filters).subscribe({
+    this.api.exportFile('orders', format, filters).subscribe({
       next: (file) => {
         this.exporting.set(false);
         saveFile(file);

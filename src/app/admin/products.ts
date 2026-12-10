@@ -121,7 +121,7 @@ type Tab = 'produits' | 'categories' | 'alertes';
           (retry)="reload()"
         >
           <div class="table-wrap">
-            <table class="table">
+            <table class="table fiches">
               <thead>
                 <tr>
                   <th class="ph"><span class="sr-only">Photo</span></th>
@@ -137,20 +137,20 @@ type Tab = 'produits' | 'categories' | 'alertes';
               <tbody>
                 @for (p of list()?.results ?? []; track p.id) {
                   <tr>
-                    <td class="ph">
+                    <td class="ph" data-label="Photo">
                       <a [routerLink]="['/admin/products', p.id]" tabindex="-1">
                         <app-thumb [src]="p.thumbnail_url" [alt]="p.name" [size]="48" />
                       </a>
                     </td>
-                    <td class="num">{{ p.reference }}</td>
-                    <td>
+                    <td class="num" data-label="Référence">{{ p.reference }}</td>
+                    <td class="titre" data-label="Produit">
                       <a [routerLink]="['/admin/products', p.id]"
                         ><strong>{{ p.name }}</strong></a
                       >
                     </td>
-                    <td>{{ catName(p) }}</td>
-                    <td class="r num">{{ p.price_xof | xof }}</td>
-                    <td>
+                    <td data-label="Catégorie">{{ catName(p) }}</td>
+                    <td class="r num" data-label="Prix">{{ p.price_xof | xof }}</td>
+                    <td data-label="Disponibilité">
                       @if (p.availability) {
                         <app-availability-badge
                           [availability]="p.availability"
@@ -160,8 +160,8 @@ type Tab = 'produits' | 'categories' | 'alertes';
                         —
                       }
                     </td>
-                    <td class="r num">{{ p.total_stock ?? '—' }}</td>
-                    <td>
+                    <td class="r num" data-label="Stock total">{{ p.total_stock ?? '—' }}</td>
+                    <td data-label="État">
                       @if (p.is_active) {
                         <span class="badge badge-green">Actif</span>
                       } @else {
@@ -202,7 +202,7 @@ type Tab = 'produits' | 'categories' | 'alertes';
             (retry)="loadCategories()"
           >
             <div class="table-wrap">
-              <table class="table">
+              <table class="table fiches">
                 <thead>
                   <tr>
                     <th>Nom</th>
@@ -217,7 +217,7 @@ type Tab = 'produits' | 'categories' | 'alertes';
                 <tbody>
                   @for (c of categories(); track c.id) {
                     <tr>
-                      <td>
+                      <td data-label="Nom">
                         <div class="prod">
                           <app-thumb [src]="c.image_url" [alt]="c.name" [size]="40" />
                           <span>
@@ -226,9 +226,9 @@ type Tab = 'produits' | 'categories' | 'alertes';
                           </span>
                         </div>
                       </td>
-                      <td>{{ parentName(c) }}</td>
-                      <td class="r num">{{ c.product_count ?? '—' }}</td>
-                      <td>
+                      <td data-label="Catégorie parente">{{ parentName(c) }}</td>
+                      <td class="r num" data-label="Produits">{{ c.product_count ?? '—' }}</td>
+                      <td data-label="État">
                         @if (c.is_active) {
                           <span class="badge badge-green">Publiée</span>
                         } @else {
@@ -236,7 +236,7 @@ type Tab = 'produits' | 'categories' | 'alertes';
                         }
                       </td>
                       @if (auth.can('catalog.manage')) {
-                        <td class="r">
+                        <td class="act r">
                           <button type="button" class="btn btn-sm" (click)="toggleCategory(c)">
                             {{ c.is_active ? 'Masquer' : 'Publier' }}
                           </button>
@@ -300,7 +300,7 @@ type Tab = 'produits' | 'categories' | 'alertes';
           (retry)="loadAlerts()"
         >
           <div class="table-wrap">
-            <table class="table">
+            <table class="table fiches">
               <thead>
                 <tr>
                   <th>Produit</th>
@@ -314,7 +314,7 @@ type Tab = 'produits' | 'categories' | 'alertes';
               <tbody>
                 @for (a of alerts(); track a.sku) {
                   <tr>
-                    <td>
+                    <td data-label="Produit">
                       <div class="prod">
                         <app-thumb
                           [src]="a.product?.thumbnail_url"
@@ -330,13 +330,15 @@ type Tab = 'produits' | 'categories' | 'alertes';
                         }
                       </div>
                     </td>
-                    <td>{{ a.label ?? '—' }}</td>
-                    <td class="num">{{ a.sku }}</td>
-                    <td class="r num">
+                    <td data-label="Variante">{{ a.label ?? '—' }}</td>
+                    <td class="num" data-label="SKU">{{ a.sku }}</td>
+                    <td class="r num" data-label="Stock">
                       <strong>{{ a.stock_quantity }}</strong>
                     </td>
-                    <td class="r num">{{ a.low_stock_threshold ?? 'par défaut' }}</td>
-                    <td>
+                    <td class="r num" data-label="Seuil">
+                      {{ a.low_stock_threshold ?? 'par défaut' }}
+                    </td>
+                    <td data-label="État">
                       @if (a.stock_quantity === 0) {
                         <span class="badge badge-red">Rupture</span>
                       } @else {
@@ -421,7 +423,7 @@ type Tab = 'produits' | 'categories' | 'alertes';
     }
     .cat-grid {
       display: grid;
-      grid-template-columns: 1fr 320px;
+      grid-template-columns: minmax(0, 1fr) 320px;
       gap: 1.5rem;
       align-items: start;
     }
@@ -437,7 +439,7 @@ type Tab = 'produits' | 'categories' | 'alertes';
     }
     @media (max-width: 960px) {
       .cat-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
     }
   `,

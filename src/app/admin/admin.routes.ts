@@ -102,10 +102,10 @@ export const ADMIN_ROUTES: Routes = [
         loadComponent: () => import('./box-detail').then((m) => m.BoxDetailPage),
       },
       {
-        path: 'tracking',
+        path: 'tracabilite',
         title: 'Traçabilité — Administration',
-        data: { capability: 'tracking.view' },
-        loadComponent: () => import('./tracking').then((m) => m.TrackingPage),
+        data: { capability: 'audit.view' },
+        loadComponent: () => import('./activity').then((m) => m.ActivityPage),
       },
       {
         path: 'clients',

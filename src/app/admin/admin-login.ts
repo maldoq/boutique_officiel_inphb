@@ -163,7 +163,7 @@ const MODULES = [
     .login {
       min-height: 100dvh;
       display: grid;
-      grid-template-columns: minmax(320px, 0.95fr) 1.05fr;
+      grid-template-columns: minmax(320px, 0.95fr) minmax(0, 1.05fr);
       background:
         radial-gradient(900px 380px at 100% 0%, var(--orange-soft), transparent 60%), var(--surface);
     }
@@ -286,6 +286,7 @@ const MODULES = [
     /* Formulaire */
     .main {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       place-items: center;
       padding: clamp(1.25rem, 4vw, 3rem);
     }

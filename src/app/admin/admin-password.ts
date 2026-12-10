@@ -38,11 +38,11 @@ import { NAV } from './admin-layout';
         <app-password-input
           inputId="old"
           label="Mot de passe actuel"
-          [control]="form.controls.old_password"
+          [control]="form.controls.current_password"
           autocomplete="current-password"
-          [invalid]="bad('old_password')"
+          [invalid]="bad('current_password')"
           errorText="Saisissez votre mot de passe actuel."
-          [serverError]="serverErrors()['old_password']"
+          [serverError]="serverErrors()['current_password']"
         />
         <app-password-input
           inputId="new"
@@ -131,7 +131,7 @@ export class AdminPasswordPage {
 
   protected form = this.fb.nonNullable.group(
     {
-      old_password: ['', Validators.required],
+      current_password: ['', Validators.required],
       new_password: ['', [Validators.required, strongPasswordValidator(() => this.email())]],
       confirm: ['', Validators.required],
     },
@@ -142,7 +142,7 @@ export class AdminPasswordPage {
     this.form.valueChanges.subscribe(() => this.serverErrors.set({}));
   }
 
-  protected bad(name: 'old_password' | 'new_password' | 'confirm'): boolean {
+  protected bad(name: 'current_password' | 'new_password' | 'confirm'): boolean {
     const c = this.form.controls[name];
     return !!this.serverErrors()[name] || (c.invalid && (c.touched || this.submitted()));
   }
@@ -154,15 +154,15 @@ export class AdminPasswordPage {
       this.form.markAllAsTouched();
       return;
     }
-    const { old_password, new_password } = this.form.getRawValue();
-    if (old_password === new_password) {
+    const { current_password, new_password } = this.form.getRawValue();
+    if (current_password === new_password) {
       this.serverErrors.set({
         new_password: 'Le nouveau mot de passe doit être différent de l’actuel.',
       });
       return;
     }
     this.saving.set(true);
-    this.auth.changePassword(old_password, new_password).subscribe({
+    this.auth.changePassword(current_password, new_password).subscribe({
       next: () => {
         this.saving.set(false);
         this.form.reset();
@@ -174,7 +174,7 @@ export class AdminPasswordPage {
         this.error.set(e);
         const fields: Record<string, string> = {};
         for (const [k, v] of Object.entries(e.fieldErrors())) {
-          if (k === 'old_password' || k === 'new_password') fields[k] = v.join(' ');
+          if (k === 'current_password' || k === 'new_password') fields[k] = v.join(' ');
         }
         this.serverErrors.set(fields);
       },

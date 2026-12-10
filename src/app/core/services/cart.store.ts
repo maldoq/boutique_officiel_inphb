@@ -4,18 +4,21 @@ import { ApiError, toApiError } from '../api/api-error';
 import { CartValidation, ProductDetail, ProductVariant, QrAttribution } from '../models/api.models';
 import { readJson, readString, removeKey, writeJson, writeString } from '../util/storage';
 import { CustomerAuthService } from '../customer/customer-auth';
-import { OrderService, TrackingService } from './public-api.service';
+import { OrderService } from './public-api.service';
 
 const ATTRIBUTION_KEY = 'inphb.qr_attribution.v1';
 const CART_KEY = 'inphb.cart.v1';
 const PROMO_KEY = 'inphb.cart.promo.v1';
 /** Limite par défaut si /app/config/ n'a pas encore répondu (MAX_QTY_PER_LINE côté serveur). */
 const DEFAULT_MAX_QTY = 10;
+/** Clé de la box scannée par son propre QR (aucun produit n'a l'identifiant 0). */
+const BOX = 0;
 
 export type StoredAttribution = QrAttribution & { box_label?: string };
 
 /**
- * Source QR par produit, conservée pendant la visite (sessionStorage).
+ * Source QR par produit, conservée pendant la visite (sessionStorage). Le QR d'une box vaut pour tout
+ * article qui n'a pas été scanné lui-même.
  * Règle du contrat (G.4) : associer l'attribution à chaque ligne ajoutée au panier
  * pour CE produit, et n'envoyer que source_qr_code (jamais un box_code seul).
  */
@@ -26,7 +29,7 @@ export class AttributionStore {
   );
 
   remember(a: QrAttribution, boxLabel?: string): void {
-    this.map.update((m) => ({ ...m, [a.source_product_id]: { ...a, box_label: boxLabel } }));
+    this.map.update((m) => ({ ...m, [a.source_product_id ?? BOX]: { ...a, box_label: boxLabel } }));
     writeJson(ATTRIBUTION_KEY, this.map(), 'session');
   }
 
@@ -39,12 +42,13 @@ export class AttributionStore {
     const stored = this.map()[productId];
     if (stored) return stored.source_qr_code;
     const src = srcParam?.trim().toUpperCase();
-    return src && /^[A-Z0-9]{4,32}$/.test(src) ? src : undefined;
+    if (src && /^[A-Z0-9]{4,32}$/.test(src)) return src;
+    return this.map()[BOX]?.source_qr_code;
   }
 
   /** Provenance affichable (box scannée) pour la fiche produit. */
   provenanceFor(productId: number): StoredAttribution | undefined {
-    return this.map()[productId];
+    return this.map()[productId] ?? this.map()[BOX];
   }
 }
 
@@ -69,7 +73,6 @@ export const lineKey = (variantId: number, qr?: string) => `${variantId}|${qr ??
 @Injectable({ providedIn: 'root' })
 export class CartStore {
   private orders = inject(OrderService);
-  private tracking = inject(TrackingService);
 
   readonly lines = signal<CartLine[]>(readJson<CartLine[]>(CART_KEY) ?? []);
   readonly validation = signal<CartValidation | null>(null);
@@ -225,16 +228,6 @@ export class CartStore {
       ];
     });
     this.persist();
-    this.tracking
-      .send({
-        event_type: 'add_to_cart',
-        product_id: product.id,
-        variant_id: variant.id,
-        quantity: qty,
-        source_qr_code: sourceQr,
-        metadata: { screen: 'product_detail' },
-      })
-      .subscribe();
     return qty;
   }
 
@@ -249,20 +242,8 @@ export class CartStore {
   }
 
   remove(key: string): void {
-    const line = this.lines().find((l) => l.key === key);
-    if (!line) return;
     this.lines.update((lines) => lines.filter((l) => l.key !== key));
     this.persist();
-    this.tracking
-      .send({
-        event_type: 'remove_from_cart',
-        product_id: line.product_id,
-        variant_id: line.variant_id,
-        quantity: line.quantity,
-        source_qr_code: line.source_qr_code,
-        metadata: { screen: 'cart' },
-      })
-      .subscribe();
   }
 
   clear(): void {

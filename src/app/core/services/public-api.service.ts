@@ -2,7 +2,6 @@ import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, catchError, map, of, shareReplay, tap, throwError } from 'rxjs';
 import { API_BASE_URL } from '../api/api-config';
-import { PrivacyService } from './privacy.service';
 import { toApiError } from '../api/api-error';
 import {
   AppConfig,
@@ -19,7 +18,6 @@ import {
   ProductSummary,
   QrResolution,
   RelatedProduct,
-  TrackingEventPayload,
 } from '../models/api.models';
 
 /** Transforme un objet de filtres en HttpParams en ignorant les valeurs vides. */
@@ -110,35 +108,6 @@ export class QrService {
     return this.http
       .get<QrResolution>(`${this.base}/qr/${encodeURIComponent(code)}/resolve/`)
       .pipe(normalize);
-  }
-}
-
-@Injectable({ providedIn: 'root' })
-export class TrackingService {
-  private http = inject(HttpClient);
-  private base = inject(API_BASE_URL);
-  private privacy = inject(PrivacyService);
-
-  /**
-   * Envoie un événement du tunnel. Une erreur de traçabilité ne doit jamais
-   * bloquer la consultation : on la journalise (sans données) et on continue.
-   * Le résultat indique honnêtement si l'événement a été enregistré.
-   */
-  send(event: TrackingEventPayload): Observable<boolean> {
-    // Mesure désactivée par le visiteur : aucun événement de navigation n'est envoyé.
-    if (!this.privacy.measurement()) return of(false);
-    const payload: TrackingEventPayload = {
-      ...event,
-      metadata: { ...event.metadata, client_timestamp: new Date().toISOString() },
-    };
-    return this.http.post<{ recorded: boolean }>(`${this.base}/tracking/events/`, payload).pipe(
-      map((r) => !!r?.recorded),
-      catchError((e) => {
-        const err = toApiError(e);
-        console.warn(`[tracking] ${event.event_type} non enregistré (${err.code})`);
-        return of(false);
-      }),
-    );
   }
 }
 
