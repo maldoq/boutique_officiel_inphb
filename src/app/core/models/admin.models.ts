@@ -239,6 +239,7 @@ export interface AdminOrder {
   cancellation_reason?: string;
   created_at: string;
   ready_at?: string | null;
+  pickup_deadline_at?: string | null;
   collected_at?: string | null;
   cancelled_at?: string | null;
 }
@@ -248,6 +249,8 @@ export interface AdminShipment extends Omit<
   'zone' | 'events'
 > {
   zone: { id: number; code: string; name: string; kind?: 'campus' | 'national' } | null;
+  latitude?: string | null;
+  directions_url?: string;
   events: (import('./api.models').DeliveryEvent & {
     id: number;
     note: string;
@@ -509,6 +512,8 @@ export interface DeliverySettings {
   campus_delivery_enabled: boolean;
   national_delivery_enabled: boolean;
   auto_dispatch_enabled: boolean;
+  /** Jours pour récupérer une commande payable au retrait / à la livraison (0 : sans limite). */
+  pickup_hold_days?: number;
 }
 
 export interface AdminCampusPlace {
@@ -625,6 +630,11 @@ export interface DeliveryCard {
   instructions?: string;
   recipient_name: string;
   recipient_phone?: string;
+  /** Position GPS partagée par le client : itinéraire jusqu'au point exact. */
+  has_location?: boolean;
+  /** Itinéraire Google Maps (vide sur le campus sans position). */
+  directions_url?: string;
+  pickup_deadline_at?: string | null;
   items_count: number;
   /** Articles du colis avec leur photo : le livreur reconnaît ce qu'il remet. */
   items?: ItemPreview[];

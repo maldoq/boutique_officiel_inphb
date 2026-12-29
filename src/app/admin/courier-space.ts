@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { AdminApiService } from '../core/admin/admin-api.service';
 import { ApiError } from '../core/api/api-error';
 import { CourierRow, DeliveryCard } from '../core/models/admin.models';
+import { formatNational } from '../core/payment/payment.models';
 import { ConfirmService } from '../shared/ui/confirm';
 import { FrDatePipe, XofPipe } from '../shared/ui/format';
 import { StateView } from '../shared/ui/state-view';
@@ -82,12 +83,40 @@ type Step = 'pickup' | 'start' | 'deliver' | 'fail';
                 <p class="small instr">« {{ c.instructions }} »</p>
               }
               <p>
-                <strong>{{ c.recipient_name }}</strong>
-                @if (c.recipient_phone) {
-                  ·
-                  <a class="tel" [href]="'tel:' + c.recipient_phone">📞 {{ c.recipient_phone }}</a>
-                }
+                Client : <strong>{{ c.recipient_name }}</strong>
               </p>
+              <div class="reach">
+                @if (c.recipient_phone) {
+                  <a class="btn btn-secondary" [href]="'tel:' + c.recipient_phone">
+                    <span aria-hidden="true">📞</span>
+                    <span
+                      >Appeler <strong class="num">{{ phone(c.recipient_phone) }}</strong></span
+                    >
+                  </a>
+                }
+                @if (c.directions_url) {
+                  <a
+                    class="btn btn-secondary"
+                    [href]="c.directions_url"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    <span aria-hidden="true">🧭</span> Itinéraire
+                  </a>
+                }
+              </div>
+              @if (c.has_location) {
+                <p class="small muted">📍 Position exacte partagée par le client</p>
+              } @else if (c.directions_url) {
+                <p class="small warn-t">
+                  Position non partagée : l’itinéraire suit l’adresse, appelez pour préciser.
+                </p>
+              }
+              @if (c.pickup_deadline_at) {
+                <p class="small warn-t">
+                  À remettre avant le {{ c.pickup_deadline_at | frDate }}, sinon retour en stock
+                </p>
+              }
               <p class="small">
                 {{ c.items_count }} article(s) ·
                 @if (c.payment_status === 'paid') {
@@ -325,8 +354,15 @@ type Step = 'pickup' | 'start' | 'deliver' | 'fail';
     .instr {
       font-style: italic;
     }
-    .tel {
-      font-weight: 700;
+    .reach {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+      gap: 0.5rem;
+      margin: 0.75rem 0;
+      max-width: 32rem;
+    }
+    .reach .btn {
+      min-height: 3rem;
     }
     .warn-t {
       color: #a35a00;
@@ -377,6 +413,7 @@ export class CourierSpacePage {
   private confirm = inject(ConfirmService);
   protected readonly destination = destination;
   protected readonly waiting = waiting;
+  protected readonly phone = formatNational;
 
   protected me = signal<CourierRow | null>(null);
   protected active = signal<DeliveryCard[]>([]);

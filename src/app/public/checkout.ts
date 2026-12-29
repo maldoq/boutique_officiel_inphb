@@ -28,6 +28,7 @@ import { AppConfigService, OrderService } from '../core/services/public-api.serv
 import { readString, writeJson, writeString } from '../core/util/storage';
 import { uuidv4 } from '../core/util/uuid';
 import { XofPipe } from '../shared/ui/format';
+import { GeoPoint, LocationPicker } from '../shared/ui/location-picker';
 import { PromoCodeBox } from '../shared/ui/promo-code-box';
 import {
   PAYMENT_METHODS,
@@ -57,6 +58,8 @@ const FIELD_MAP: Record<string, string> = {
   'delivery.campus_place_id': 'campus_place_id',
   'delivery.city': 'city',
   'delivery.landmark': 'landmark',
+  'delivery.latitude': 'position',
+  'delivery.longitude': 'position',
   'delivery.address_line': 'address_line',
   fulfillment_method: 'zone_id',
   pickup_point_id: 'pickup_point_id',
@@ -67,7 +70,7 @@ const FIELD_MAP: Record<string, string> = {
 
 @Component({
   selector: 'app-checkout',
-  imports: [ReactiveFormsModule, RouterLink, XofPipe, PromoCodeBox],
+  imports: [ReactiveFormsModule, RouterLink, XofPipe, PromoCodeBox, LocationPicker],
   template: `
     <div class="container page">
       <h1 class="title">Valider ma commande</h1>
@@ -151,11 +154,17 @@ const FIELD_MAP: Record<string, string> = {
                     [attr.aria-invalid]="invalid('phone')"
                     aria-describedby="ph-h ph-e"
                   />
-                  <span id="ph-h" class="hint">Il vous sera demandé pour suivre la commande.</span>
+                  <span id="ph-h" class="hint"
+                    >Obligatoire : le livreur vous appelle à ce numéro, et il sert à suivre la
+                    commande.</span
+                  >
                   @if (invalid('phone')) {
                     <p id="ph-e" class="error">
                       {{
                         err('phone') ||
+                          (!form.value.phone?.trim()
+                            ? 'Numéro obligatoire : la Boutique ou le livreur doit pouvoir vous joindre.'
+                            : null) ||
                           'Saisissez un numéro valide (ex. 07 00 00 00 00, ou +33 6 12 34 56 78 hors Côte d’Ivoire).'
                       }}
                     </p>
@@ -373,8 +382,18 @@ const FIELD_MAP: Record<string, string> = {
                         <input id="district" class="input" formControlName="district" />
                       </div>
                     </div>
+                    <app-location-picker
+                      [point]="position()"
+                      (pointChange)="setPosition($event)"
+                      [serverError]="err('position')"
+                    />
                     <div class="field">
-                      <label for="landmark">Point de repère</label>
+                      <label for="landmark"
+                        >Point de repère
+                        @if (position()) {
+                          <span class="optional">(facultatif)</span>
+                        }
+                      </label>
                       <input
                         id="landmark"
                         class="input"
@@ -384,7 +403,10 @@ const FIELD_MAP: Record<string, string> = {
                       />
                       @if (invalid('landmark')) {
                         <p class="error">
-                          {{ err('landmark') || 'Indiquez un point de repère pour le livreur.' }}
+                          {{
+                            err('landmark') ||
+                              'Partagez votre position ou indiquez un point de repère pour le livreur.'
+                          }}
                         </p>
                       }
                     </div>
@@ -472,6 +494,12 @@ const FIELD_MAP: Record<string, string> = {
             <section class="panel" aria-labelledby="s3">
               <h2 id="s3" class="h"><span class="n" aria-hidden="true">3</span> Paiement</h2>
               <p class="small muted">Choisissez comment vous souhaitez régler cette commande.</p>
+              @if (isNational()) {
+                <p class="notice small pickup-pay">
+                  Le paiement à la livraison est réservé à l’INP-HB (campus et retrait en boutique)
+                  : pour cette zone, choisissez un paiement Mobile Money.
+                </p>
+              }
               <fieldset class="methods" aria-describedby="pm-e">
                 <legend class="sr-only">Moyen de paiement</legend>
                 @for (m of methods(); track m.id) {
@@ -545,6 +573,16 @@ const FIELD_MAP: Record<string, string> = {
                     } @else {
                       à la Boutique au moment du retrait, en espèces ou par Mobile Money.
                     }
+                    @if (holdDelay(); as d) {
+                      <br />
+                      @if (isDelivery()) {
+                        Si vous êtes absent au passage du livreur, vous avez
+                        <strong>{{ d }}</strong> pour récupérer votre colis.
+                      } @else {
+                        Vous avez <strong>{{ d }}</strong> pour la récupérer dès qu’elle est prête.
+                      }
+                      Passé ce délai, la commande est annulée et les articles remis en vente.
+                    }
                   </p>
                 }
               }
@@ -555,7 +593,14 @@ const FIELD_MAP: Record<string, string> = {
                   <p>
                     Le paiement en ligne n’est pas encore activé : aucun montant ne sera débité.
                     Votre choix est enregistré avec la commande et vous verrez les étapes du
-                    paiement, sans transaction réelle. Le règlement se fait au retrait.
+                    paiement, sans transaction réelle.
+                    {{
+                      isNational()
+                        ? 'Le règlement se fait selon les modalités indiquées par la Boutique.'
+                        : isDelivery()
+                          ? 'Le règlement se fait à la livraison.'
+                          : 'Le règlement se fait au retrait.'
+                    }}
                   </p>
                 </div>
               }
@@ -755,6 +800,12 @@ const FIELD_MAP: Record<string, string> = {
       margin-top: 0.5rem;
     }
     .terms {
+      margin-top: 1rem;
+    }
+    .panel > .field,
+    .panel > .form-grid,
+    app-location-picker {
+      display: grid;
       margin-top: 1rem;
     }
     .modes {
@@ -1068,6 +1119,16 @@ export class CheckoutPage {
     () => this.config()?.features.delivery === true && this.zones().length > 0,
   );
   protected selectedZone = computed(() => this.zones().find((z) => z.id === this.zoneValue()));
+  protected isNational = computed(
+    () => this.isDelivery() && !!this.selectedZone() && this.selectedZone()!.kind !== 'campus',
+  );
+  /** Position GPS partagée par le client (livraison hors campus). */
+  protected position = signal<GeoPoint | null>(null);
+  /** Délai pour récupérer une commande payable au retrait ou à la livraison (vide : sans limite). */
+  protected holdDelay = computed(() => {
+    const days = this.config()?.limits.pickup_hold_days ?? 0;
+    return days === 1 ? '24 heures' : days ? `${days} jours` : '';
+  });
   protected deliveryFee = computed(() =>
     this.isDelivery() ? (this.selectedZone()?.fee_xof ?? 0) : 0,
   );
@@ -1091,7 +1152,11 @@ export class CheckoutPage {
   private paymentMethodValue = signal<string | null>(null);
   private paymentPhoneValue = signal('');
   /** Moyens annoncés par le serveur (ordre et libellés), complétés par l'aspect visuel local. */
-  protected methods = computed<PaymentMethodInfo[]>(() => {
+  protected methods = computed<PaymentMethodInfo[]>(() =>
+    // Hors INP-HB : pas de paiement à la livraison (le serveur le refuse aussi).
+    this.allMethods().filter((m) => m.kind === 'mobile_money' || !this.isNational()),
+  );
+  private allMethods = computed<PaymentMethodInfo[]>(() => {
     const server = this.config()?.payment?.methods;
     if (!server?.length) return PAYMENT_METHODS;
     return server
@@ -1110,7 +1175,7 @@ export class CheckoutPage {
     return !!m && m.kind === 'mobile_money' && prefixMismatch(m, this.paymentPhoneValue());
   });
   protected totalLabel = computed(() =>
-    this.selectedMethod()?.kind === 'mobile_money'
+    this.selectedMethod()?.kind === 'mobile_money' || this.isNational()
       ? 'Total à payer'
       : this.isDelivery()
         ? 'Total à régler à la livraison'
@@ -1217,6 +1282,12 @@ export class CheckoutPage {
       });
   }
 
+  protected setPosition(p: GeoPoint | null): void {
+    this.position.set(p);
+    this.serverErrors.set({});
+    this.applyDeliveryValidators();
+  }
+
   /** Champs obligatoires selon le mode : point de retrait, ou zone + chambre / lieu / repère. */
   private applyDeliveryValidators(): void {
     const f = this.form.controls;
@@ -1236,7 +1307,11 @@ export class CheckoutPage {
     );
     set(f.campus_place_id, campus && f.spot.value === 'place' ? [Validators.required] : []);
     set(f.city, delivery && zone && !campus ? [Validators.required] : []);
-    set(f.landmark, delivery && zone && !campus ? [Validators.required] : []);
+    // Position partagée : le repère devient facultatif.
+    set(f.landmark, delivery && zone && !campus && !this.position() ? [Validators.required] : []);
+    // Paiement à la livraison choisi avant la zone : à remplacer par un moyen Mobile Money.
+    if (this.isNational() && paymentMethod(f.payment_method.value)?.kind === 'on_pickup')
+      f.payment_method.setValue(null);
   }
 
   /** Remplit la livraison avec une adresse enregistrée (le client peut tout modifier ensuite). */
@@ -1263,6 +1338,7 @@ export class CheckoutPage {
       f.district.setValue(a.district);
       f.address_line.setValue(a.address_line);
       f.landmark.setValue(a.landmark);
+      this.position.set(null); // la position partagée pouvait être celle d'un autre lieu
     }
     if (a.instructions) f.instructions.setValue(a.instructions);
     this.usedAddress.set(a.id);
@@ -1374,6 +1450,7 @@ export class CheckoutPage {
     const v = this.form.getRawValue();
     const zone = this.selectedZone()!;
     const instructions = v.instructions.trim();
+    const point = this.position();
     if (zone.kind === 'campus') {
       return {
         zone_id: zone.id,
@@ -1389,6 +1466,7 @@ export class CheckoutPage {
       district: v.district.trim(),
       landmark: v.landmark.trim(),
       address_line: v.address_line.trim(),
+      ...(point ? { latitude: point.latitude, longitude: point.longitude } : {}),
       ...(instructions ? { instructions } : {}),
     };
   }

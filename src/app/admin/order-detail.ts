@@ -72,11 +72,19 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
           </div>
         </div>
 
+        @if (o.pickup_deadline_at && !finished(o.status)) {
+          <p class="notice notice-warn">
+            ⏳ À récupérer avant le <strong>{{ o.pickup_deadline_at | frDate }}</strong
+            >. Passé ce délai, la commande est annulée et le stock remis en vente automatiquement.
+          </p>
+        }
+
         @if (o.shipment; as sh) {
           <section class="panel shipment" aria-labelledby="sh-t">
             <h2 id="sh-t" class="h2">Livraison — {{ sh.status_label }}</h2>
             <p class="small">
-              {{ sh.recipient_name }} · {{ sh.recipient_phone }} —
+              {{ sh.recipient_name }} ·
+              <a [href]="'tel:' + sh.recipient_phone">{{ sh.recipient_phone }}</a> —
               @if (sh.room_code) {
                 <strong>Chambre {{ sh.room_code }}</strong> ({{ sh.zone?.name }})
               } @else if (sh.campus_place) {
@@ -91,6 +99,15 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
                 <br /><span class="muted">Instructions : {{ sh.instructions }}</span>
               }
             </p>
+            @if (sh.directions_url) {
+              <p class="small">
+                <a [href]="sh.directions_url" target="_blank" rel="noopener">{{
+                  sh.latitude
+                    ? '📍 Voir l’itinéraire (position exacte du client)'
+                    : '🗺️ Voir l’itinéraire (d’après l’adresse, approximatif)'
+                }}</a>
+              </p>
+            }
             @if (o.customer?.affiliation_label) {
               <p class="small muted">Client : {{ o.customer!.affiliation_label }}</p>
             }
@@ -550,6 +567,10 @@ export class OrderDetailPage {
         this.loading.set(false);
       },
     });
+  }
+
+  protected finished(s: OrderStatus): boolean {
+    return ['collected', 'delivered', 'cancelled'].includes(s);
   }
 
   protected label(s: OrderStatus): string {

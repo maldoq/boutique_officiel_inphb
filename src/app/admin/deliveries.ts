@@ -748,6 +748,28 @@ export function waiting(minutes: number | null): string {
                   ></span
                 >
               </label>
+              <label class="hold">
+                <span
+                  ><strong>Délai pour récupérer une commande non payée</strong>
+                  <span class="small muted d"
+                    >Paiement au retrait ou à la livraison (INP-HB). Compté dès que la commande est
+                    prête, ou dès la première absence du client. Ensuite, elle est annulée et le
+                    stock remis en vente. S’applique aux prochaines commandes prêtes.</span
+                  ></span
+                >
+                <select
+                  class="input"
+                  [disabled]="!canManage()"
+                  [ngModel]="s.pickup_hold_days"
+                  (ngModelChange)="saveSettings({ pickup_hold_days: $event })"
+                >
+                  @for (d of holdChoices(s.pickup_hold_days); track d) {
+                    <option [ngValue]="d">
+                      {{ d === 0 ? 'Sans limite' : d === 1 ? '1 jour' : d + ' jours' }}
+                    </option>
+                  }
+                </select>
+              </label>
             </div>
           </section>
         }
@@ -886,6 +908,13 @@ export function waiting(minutes: number | null): string {
     }
   `,
   styles: `
+    .hold {
+      display: grid;
+      gap: 0.375rem;
+    }
+    .hold .input {
+      max-width: 12rem;
+    }
     .head {
       align-items: flex-start;
       gap: 1rem;
@@ -1424,6 +1453,11 @@ export class DeliveriesPage {
         this.toast.show(e.message, 'error');
       },
     });
+  }
+
+  /** 0 à 7 jours, plus la valeur actuelle si elle a été réglée ailleurs. */
+  protected holdChoices(current = 1): number[] {
+    return [...new Set([0, 1, 2, 3, 5, 7, current])].sort((a, b) => a - b);
   }
 
   protected saveSettings(patch: Partial<DeliverySettings>): void {

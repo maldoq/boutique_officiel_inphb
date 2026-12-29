@@ -35,8 +35,8 @@ type Step = 'idle' | 'sending' | 'waiting' | 'done';
                 <strong>Aperçu — le paiement en ligne n’est pas encore activé</strong>
                 <p>
                   Aucune demande n’est envoyée à {{ m.label }} et aucun montant n’est débité. Ce
-                  parcours montre les étapes du futur paiement ; vous réglerez la commande au
-                  retrait.
+                  parcours montre les étapes du futur paiement ; le règlement se fait selon les
+                  modalités indiquées par la Boutique.
                 </p>
               </div>
             }
@@ -122,8 +122,8 @@ type Step = 'idle' | 'sending' | 'waiting' | 'done';
                       <strong>Aperçu terminé — aucun montant n’a été débité</strong>
                       <p>
                         Votre commande reste « paiement en attente ». Tant que le paiement en ligne
-                        n’est pas activé, vous la réglez à la Boutique au retrait (Mobile Money ou
-                        espèces).
+                        n’est pas activé, vous la réglez selon les modalités indiquées par la
+                        Boutique.
                       </p>
                     </div>
                   }

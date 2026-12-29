@@ -132,6 +132,15 @@ import { ToastService } from '../shared/ui/toast';
             </dd>
           </div>
           <div>
+            <dt>Livraison et position</dt>
+            <dd>
+              Adresse, repère et, seulement si vous appuyez sur « Partager ma position exacte », la
+              position de votre appareil à cet instant (jamais de suivi). Elle est montrée à la
+              Boutique et au livreur qui prend votre commande, qui peut l’ouvrir dans Google Maps
+              pour établir son itinéraire.
+            </dd>
+          </div>
+          <div>
             <dt>Compte client</dt>
             <dd>
               E-mail, nom, téléphone, préférences de retrait et de notification, consentement aux

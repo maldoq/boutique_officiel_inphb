@@ -61,6 +61,9 @@ const DELIVERY_FLOW: typeof FLOW = [
             @if (o.cancelled_at) {
               le {{ o.cancelled_at | frDate }}
             }
+            @if (o.is_expired) {
+              : elle n’a pas été récupérée dans le délai, les articles ont été remis en vente
+            }
             .
           </p>
         } @else {
@@ -86,6 +89,12 @@ const DELIVERY_FLOW: typeof FLOW = [
               </li>
             }
           </ol>
+          @if (o.pickup_deadline_at && !isDone()) {
+            <p class="notice notice-warn">
+              ⏳ À récupérer avant le <strong>{{ o.pickup_deadline_at | frDate }}</strong
+              >. Passé ce délai, la commande est annulée et les articles remis en vente.
+            </p>
+          }
         }
         @if (o.payment_status !== 'paid') {
           <p class="small muted">
@@ -112,6 +121,9 @@ const DELIVERY_FLOW: typeof FLOW = [
           </p>
           @if (d.landmark) {
             <p class="small muted">Repère : {{ d.landmark }}</p>
+          }
+          @if (d.has_location) {
+            <p class="small muted">📍 Position exacte transmise au livreur</p>
           }
           @if (d.estimated_delivery_date && !d.delivered_at) {
             <p class="small">
@@ -411,6 +423,9 @@ export class OrderView {
   readonly order = input.required<OrderConfirmation | OrderTracking>();
   readonly showCodeHint = input(false);
   protected isDelivery = computed(() => this.order().fulfillment_method === 'delivery');
+  protected isDone = computed(() =>
+    ['collected', 'delivered', 'cancelled'].includes(this.order().status),
+  );
   protected flowSteps = computed(() => (this.isDelivery() ? DELIVERY_FLOW : FLOW));
   protected currentIndex = computed(() =>
     this.flowSteps().findIndex((s) => s.status === this.order().status),

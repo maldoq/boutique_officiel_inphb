@@ -553,7 +553,7 @@ route('GET', '/app/config', () => ({
       online: false,
     })),
   },
-  limits: { max_qty_per_line: MAX_QTY, max_lines_per_order: 30 },
+  limits: { max_qty_per_line: MAX_QTY, max_lines_per_order: 30, pickup_hold_days: 1 },
   pickup_points: [DEMO_PICKUP],
   legal_pages: [],
   maintenance_mode: false,

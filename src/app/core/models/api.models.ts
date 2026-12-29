@@ -190,7 +190,7 @@ export interface AppConfig {
     /** Moyens proposés à la commande ; online = false : choix enregistré sans demande de paiement. */
     methods?: { id: string; label: string; kind: 'mobile_money' | 'on_pickup'; online: boolean }[];
   };
-  limits: { max_qty_per_line: number; max_lines_per_order: number };
+  limits: { max_qty_per_line: number; max_lines_per_order: number; pickup_hold_days?: number };
   pickup_points: PickupPoint[];
   /** Zones desservies (vide tant que features.delivery est faux). */
   delivery_zones?: DeliveryZone[];
@@ -321,6 +321,7 @@ export interface OrderDelivery {
   instructions?: string;
   room_code?: string;
   campus_place?: string;
+  has_location?: boolean;
   courier_name?: string;
   courier_phone?: string;
   fee_xof?: number;
@@ -354,6 +355,8 @@ export interface DeliveryAddressPayload {
   address_line?: string;
   landmark?: string;
   instructions?: string;
+  latitude?: number;
+  longitude?: number;
 }
 export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'failed' | 'refunded';
 
@@ -419,6 +422,9 @@ export interface OrderConfirmation {
   currency: 'XOF';
   created_at: string;
   ready_at?: string | null;
+  /** Paiement au retrait / à la livraison : annulée et remise en stock si dépassé. */
+  pickup_deadline_at?: string | null;
+  is_expired?: boolean;
   collected_at?: string | null;
   cancelled_at?: string | null;
   customer_display_name?: string;
